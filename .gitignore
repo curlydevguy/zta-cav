@@ -1,0 +1,20 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large simulation trace logs (regenerated via run_pipeline.sh or run_iitr_experiment.py)
+logs/*.jsonl
+
+# Duplicate telemetry JSON (telemetry_data.js is used by 3d_visualizer.html)
+telemetry_data.json
+
+# Archive / legacy artifacts
+archive/
+
+# Temporary & editor files
+.cache/
+*.swp
+*.tmp
+*~
+.DS_Store

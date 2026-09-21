@@ -1,0 +1,3637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IIT Roorkee CAV Digital Twin — 3D Intra-Vehicle ZTA Simulator</title>
+  <!-- Three.js and OrbitControls (Local Bundled for Offline & Sandboxed Reliability) -->
+  <script src="three.min.js"></script>
+  <script src="OrbitControls.js"></script>
+  <!-- Local Synchronized Telemetry Data -->
+  <script src="telemetry_data.js"></script>
+  <style>
+    :root {
+      --bg-dark: #070a12;
+      --panel-bg: rgba(10, 16, 28, 0.88);
+      --panel-border: rgba(0, 240, 255, 0.3);
+      --accent-cyan: #00f0ff;
+      --accent-green: #00ff88;
+      --accent-yellow: #ffb703;
+      --accent-red: #ff0055;
+      --text-main: #f0f6fc;
+      --text-dim: #8b949e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+    }
+
+    #webgl-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Screen Shake Container */
+    #viewport-container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* Top Navigation / Status Header */
+    .header {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .header-left {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 10px 18px;
+      backdrop-filter: blur(12px);
+      pointer-events: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+    }
+
+    .header-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: var(--accent-cyan);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header-subtitle {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .view-controls {
+      display: flex;
+      gap: 8px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      backdrop-filter: blur(12px);
+      pointer-events: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      background: rgba(0, 240, 255, 0.15);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      transform: translateY(-1px);
+    }
+
+    .btn.active {
+      background: var(--accent-cyan);
+      color: #000;
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+    }
+
+    /* Left HUD: Kinematic Instruments */
+    .hud-left {
+      position: absolute;
+      top: 86px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 10;
+      pointer-events: auto;
+      width: 250px;
+    }
+
+    .card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+    }
+
+    .card-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .speedometer {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .speed-val {
+      font-size: 40px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-cyan);
+      text-shadow: 0 0 20px rgba(0, 240, 255, 0.4);
+    }
+
+    .speed-unit {
+      font-size: 13px;
+      color: var(--text-dim);
+      font-weight: 700;
+    }
+
+    .meter-bar-container {
+      margin-top: 6px;
+      background: rgba(255, 255, 255, 0.1);
+      height: 6px;
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .meter-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-green));
+      transition: width 0.1s ease;
+    }
+
+    .kinematic-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .kin-item {
+      background: rgba(255, 255, 255, 0.03);
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .kin-label {
+      font-size: 9px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .kin-val {
+      font-size: 14px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    /* Right HUD: Zero Trust Policy Engine & Actuator */
+    .hud-right {
+      position: absolute;
+      top: 86px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 10;
+      pointer-events: auto;
+      width: 320px;
+    }
+
+    .actuator-badge {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-weight: 900;
+      font-size: 13px;
+      letter-spacing: 1px;
+      transition: all 0.3s ease;
+    }
+
+    .actuator-normal {
+      background: rgba(0, 255, 136, 0.15);
+      border: 1px solid var(--accent-green);
+      color: var(--accent-green);
+      box-shadow: 0 0 20px rgba(0, 255, 136, 0.25);
+    }
+
+    .actuator-cautious {
+      background: rgba(255, 183, 3, 0.2);
+      border: 1px solid var(--accent-yellow);
+      color: var(--accent-yellow);
+      box-shadow: 0 0 20px rgba(255, 183, 3, 0.3);
+      animation: pulse-amber 1s infinite alternate;
+    }
+
+    .actuator-emergency {
+      background: rgba(255, 0, 85, 0.3);
+      border: 2px solid var(--accent-red);
+      color: #fff;
+      box-shadow: 0 0 35px rgba(255, 0, 85, 0.7);
+      animation: pulse-red 0.5s infinite alternate;
+    }
+
+    .actuator-shield {
+      background: rgba(0, 240, 255, 0.2);
+      border: 2px solid var(--accent-cyan);
+      color: #00f0ff;
+      box-shadow: 0 0 30px rgba(0, 240, 255, 0.7);
+      animation: pulse-shield 0.8s infinite alternate;
+    }
+
+    @keyframes pulse-shield {
+      0% { transform: scale(1); box-shadow: 0 0 15px rgba(0, 240, 255, 0.4); }
+      100% { transform: scale(1.02); box-shadow: 0 0 35px rgba(0, 240, 255, 0.9); }
+    }
+
+    @keyframes pulse-amber {
+      0% { transform: scale(1); box-shadow: 0 0 10px rgba(255,183,3,0.3); }
+      100% { transform: scale(1.02); box-shadow: 0 0 25px rgba(255,183,3,0.6); }
+    }
+
+    @keyframes pulse-red {
+      0% { transform: scale(1); box-shadow: 0 0 15px rgba(255,0,85,0.5); }
+      100% { transform: scale(1.03); box-shadow: 0 0 40px rgba(255,0,85,0.9); }
+    }
+
+    .revoked-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+        /* Live Revocation Ledger in HUD */
+    .ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 10px;
+    }
+    .ledger-table th {
+      text-align: left;
+      color: var(--text-dim);
+      padding: 3px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .ledger-table td {
+      padding: 4px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      font-family: monospace;
+    }
+    .badge-revoked {
+      background: rgba(255,0,85,0.25);
+      color: #ff0055;
+      border: 1px solid #ff0055;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 800;
+    }
+    .badge-synth {
+      background: rgba(0,240,255,0.15);
+      color: var(--accent-cyan);
+      border: 1px solid var(--accent-cyan);
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    .revoked-pill {
+      background: rgba(255, 0, 85, 0.25);
+      border: 1px solid var(--accent-red);
+      color: #ff99bb;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Center Alert Banner */
+    .attack-banner {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 0, 85, 0.95);
+      border: 2px solid #ffffff;
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 10px 24px;
+      z-index: 20;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 0 50px rgba(255, 0, 85, 0.9);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      animation: slide-down 0.3s ease;
+    }
+
+    @keyframes slide-down {
+      from { top: -60px; opacity: 0; }
+      to { top: 18px; opacity: 1; }
+    }
+
+    .attack-banner-title {
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .attack-banner-details {
+      font-size: 12px;
+      margin-top: 4px;
+      font-family: monospace;
+      font-weight: 600;
+    }
+
+    /* 3D Sensor Pins Overlay */
+    #sensor-labels-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 15;
+    }
+
+    .sensor-pin-label {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      transition: opacity 0.15s ease;
+    }
+
+    .sensor-pin-label::after {
+      content: '';
+      position: absolute;
+      bottom: -4px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      border-top: 4px solid currentColor;
+    }
+
+    .pin-causing-issue {
+      background: rgba(255, 0, 85, 0.95);
+      border: 1.5px solid #ffffff;
+      color: #ffffff;
+      box-shadow: 0 0 20px rgba(255, 0, 85, 0.9);
+      animation: pulse-red 0.6s infinite alternate;
+    }
+
+    .pin-isolated {
+      background: linear-gradient(135deg, rgba(255, 0, 60, 0.96), rgba(180, 0, 40, 0.96));
+      border: 1.5px solid #00f0ff;
+      color: #ffffff;
+      box-shadow: 0 0 25px rgba(255, 0, 60, 0.95), 0 0 10px rgba(0, 240, 255, 0.6);
+      animation: pulse-isolated 0.8s infinite alternate;
+    }
+
+    @keyframes pulse-isolated {
+      from { transform: translate(-50%, -100%) scale(1.0); }
+      to { transform: translate(-50%, -100%) scale(1.06); }
+    }
+
+    .pin-synthesis {
+      background: linear-gradient(135deg, rgba(0, 255, 136, 0.95), rgba(0, 180, 90, 0.95));
+      border: 1.5px solid #ffffff;
+      color: #05140d;
+      font-weight: 900;
+      box-shadow: 0 0 25px rgba(0, 255, 136, 0.9);
+      animation: pulse-synth 1.0s infinite alternate;
+    }
+
+    @keyframes pulse-synth {
+      from { transform: translate(-50%, -100%) scale(1.0); }
+      to { transform: translate(-50%, -100%) scale(1.04); }
+    }
+
+    .pin-corrupted {
+      background: linear-gradient(135deg, rgba(255, 0, 0, 0.95), rgba(120, 0, 0, 0.95));
+      border: 1.5px dashed #ffffff;
+      color: #ffffff;
+      box-shadow: 0 0 25px rgba(255, 0, 0, 0.95);
+      animation: pulse-corrupt 0.4s infinite alternate;
+    }
+
+    @keyframes pulse-corrupt {
+      from { transform: translate(-50%, -100%) scale(1.0); }
+      to { transform: translate(-50%, -100%) scale(1.08); }
+    }
+
+    .pin-verifier {
+      background: rgba(255, 183, 3, 0.95);
+      border: 1.5px solid #ffffff;
+      color: #070a12;
+      box-shadow: 0 0 20px rgba(255, 183, 3, 0.8);
+      animation: pulse-amber 0.8s infinite alternate;
+    }
+
+    .pin-hovered {
+      background: rgba(0, 240, 255, 0.95);
+      border: 1.5px solid #ffffff;
+      color: #070a12;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.8);
+    }
+
+    .hud-verifier-pill {
+      background: rgba(255, 183, 3, 0.15);
+      border: 1px solid var(--accent-yellow);
+      color: #ffda6a;
+      padding: 3px 6px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    /* Interactive Hover Tooltip */
+    #sensor-hover-tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 1000;
+      display: none;
+      width: 290px;
+      background: rgba(10, 16, 28, 0.96);
+      border: 1.5px solid var(--accent-cyan);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.85), 0 0 25px rgba(0, 240, 255, 0.35);
+      backdrop-filter: blur(14px);
+      font-size: 11px;
+    }
+
+    .sht-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      padding-bottom: 6px;
+    }
+
+    .sht-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.2;
+    }
+
+    .sht-id {
+      font-size: 9.5px;
+      font-family: monospace;
+      color: var(--accent-cyan);
+      margin-top: 2px;
+      font-weight: 700;
+    }
+
+    .sht-subsystem {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.08);
+      color: var(--text-dim);
+      text-transform: uppercase;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .sht-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      font-weight: 800;
+      font-size: 10px;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+
+    .sht-status-normal {
+      background: rgba(0, 255, 136, 0.15);
+      border: 1px solid var(--accent-green);
+      color: var(--accent-green);
+    }
+
+    .sht-status-attacking {
+      background: rgba(255, 0, 85, 0.25);
+      border: 1.5px solid var(--accent-red);
+      color: #ff3377;
+      animation: pulse-red 0.5s infinite alternate;
+    }
+
+    .sht-status-verifier {
+      background: rgba(255, 183, 3, 0.25);
+      border: 1.5px solid var(--accent-yellow);
+      color: #ffcc00;
+    }
+
+    .sht-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .sht-kv {
+      background: rgba(255,255,255,0.03);
+      padding: 4px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+
+    .sht-kv-label {
+      font-size: 8.5px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .sht-kv-val {
+      font-size: 11px;
+      font-weight: 800;
+      font-family: monospace;
+      color: #ffffff;
+      margin-top: 1px;
+    }
+
+    .sht-verif-section {
+      background: rgba(0, 240, 255, 0.04);
+      border: 1px solid rgba(0, 240, 255, 0.18);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-top: 6px;
+    }
+
+    .sht-verif-title {
+      font-size: 9px;
+      text-transform: uppercase;
+      color: var(--accent-yellow);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 4px;
+      letter-spacing: 0.5px;
+    }
+
+    .sht-verif-text {
+      font-size: 10px;
+      color: #c9d1d9;
+      line-height: 1.35;
+    }
+
+    /* Bottom Playback & Scrubber Controls */
+    .hud-bottom {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      right: 20px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 12px 22px;
+      backdrop-filter: blur(16px);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.7);
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .time-display {
+      font-size: 14px;
+      font-weight: 800;
+      font-family: monospace;
+      color: var(--accent-cyan);
+      min-width: 110px;
+    }
+
+    .timeline-track-wrap {
+      flex: 1;
+      position: relative;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .timeline-bg {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .timeline-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      background: var(--accent-cyan);
+      width: 0%;
+      border-radius: 4px;
+    }
+
+    /* Attack marker highlights on scrubber */
+    .attack-marker-zone {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      background: rgba(255, 0, 85, 0.7);
+      border-left: 2px solid #ff0055;
+      border-right: 2px solid #ff0055;
+      pointer-events: none;
+    }
+
+    .scrubber-handle {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      transform: translate(-50%, -50%);
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 12px var(--accent-cyan);
+      cursor: grab;
+      pointer-events: none;
+    }
+
+    .controls-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .playback-buttons {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .play-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      border: none;
+      color: #000;
+      font-size: 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(0, 240, 255, 0.4);
+      transition: transform 0.1s ease;
+    }
+
+    .play-btn:hover {
+      transform: scale(1.08);
+    }
+
+    .speed-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .speed-btn.active {
+      background: rgba(0, 240, 255, 0.25);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .jump-btn {
+      background: rgba(255, 0, 85, 0.2);
+      border: 1px solid var(--accent-red);
+      color: #ff99bb;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .jump-btn:hover {
+      background: rgba(255, 0, 85, 0.4);
+      color: #ffffff;
+      box-shadow: 0 0 15px rgba(255, 0, 85, 0.5);
+    }
+
+    .sound-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .sound-btn.active {
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+    }
+
+    /* 3-Section Navigation Bar */
+    .section-selector-bar {
+      display: flex;
+      gap: 6px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 6px 10px;
+      backdrop-filter: blur(12px);
+      pointer-events: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+    }
+
+    .sec-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-dim);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .sec-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-main);
+    }
+
+    .sec-btn.active.sec-1 {
+      background: rgba(0, 255, 136, 0.2);
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+      box-shadow: 0 0 15px rgba(0, 255, 136, 0.3);
+    }
+
+    .sec-btn.active.sec-2 {
+      background: rgba(255, 0, 85, 0.25);
+      border-color: var(--accent-red);
+      color: #ff99bb;
+      box-shadow: 0 0 15px rgba(255, 0, 85, 0.4);
+    }
+
+    .sec-btn.active.sec-3 {
+      background: rgba(0, 240, 255, 0.25);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+    }
+
+    .sec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+    .dot-normal { background: var(--accent-green); box-shadow: 0 0 6px var(--accent-green); }
+    .dot-unprotected { background: var(--accent-red); box-shadow: 0 0 6px var(--accent-red); }
+    .dot-zta { background: var(--accent-cyan); box-shadow: 0 0 6px var(--accent-cyan); }
+
+    .timeline-sec-band {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      pointer-events: none;
+    }
+    .band-sec1 {
+      left: 0%;
+      width: 33.33%;
+      background: rgba(0, 255, 136, 0.15);
+      border-right: 1px dashed rgba(0, 255, 136, 0.6);
+    }
+    .band-sec2 {
+      left: 33.33%;
+      width: 33.33%;
+      background: rgba(255, 0, 85, 0.18);
+      border-right: 1px dashed rgba(255, 0, 85, 0.6);
+    }
+    .band-sec3 {
+      left: 66.66%;
+      width: 33.34%;
+      background: rgba(0, 240, 255, 0.18);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- IIT Roorkee Campus Location & Maneuver Banner -->
+  <div id="campus-banner" style="position: absolute; top: 68px; left: 50%; transform: translateX(-50%); background: rgba(5, 12, 22, 0.90); border: 1px solid rgba(0, 240, 255, 0.35); border-radius: 8px; padding: 6px 18px; color: #fff; font-size: 12px; font-weight: 700; z-index: 100; pointer-events: none; display: flex; align-items: center; gap: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.6); backdrop-filter: blur(8px);">
+    <span style="font-size: 16px;">🏛️</span>
+    <span id="campus-location-text">IIT ROORKEE CAMPUS — 2-LANE ARTERY</span>
+    <span id="campus-maneuver-badge" style="background: rgba(0, 240, 255, 0.15); color: var(--accent-cyan); padding: 2px 8px; border-radius: 4px; font-size: 10px; border: 1px solid rgba(0, 240, 255, 0.3); text-transform: uppercase;">CRUISE</span>
+  </div>
+
+
+  <div id="viewport-container">
+    <div id="webgl-canvas"></div>
+  </div>
+
+  <!-- Top Header -->
+  <div class="header">
+    <div class="header-left">
+      <div class="header-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
+          <path d="M2 12h20"></path>
+        </svg>
+        IIT ROORKEE CAV DIGITAL TWIN (3D ZTA SIMULATOR)
+      </div>
+      <div class="header-subtitle">15-Minute 3-Stage Co-Simulation (SUMO + Intra-Vehicle CAN ZTA)</div>
+    </div>
+
+    <!-- 3-Section Selector Bar -->
+    <div class="section-selector-bar">
+      <button class="sec-btn active sec-1" id="sec-btn-1" onclick="jumpToSection(1)">
+        <span class="sec-dot dot-normal"></span>
+        <span>1: BASELINE (0-5m)</span>
+      </button>
+      <button class="sec-btn sec-2" id="sec-btn-2" onclick="jumpToSection(2)">
+        <span class="sec-dot dot-unprotected"></span>
+        <span>2: TODAY'S CARS / NO ZTA (5-10m)</span>
+      </button>
+      <button class="sec-btn sec-3" id="sec-btn-3" onclick="jumpToSection(3)">
+        <span class="sec-dot dot-zta"></span>
+        <span>3: ZTA DEFENSE (10-15m)</span>
+      </button>
+    </div>
+
+    <!-- Camera & Chassis Controls -->
+    <div class="view-controls">
+      <button class="btn active" id="btn-chase">🏎️ Chase Cam</button>
+      <button class="btn" id="btn-orbit">🔄 360° Orbit</button>
+      <button class="btn" id="btn-cockpit">🎯 Cockpit</button>
+      <button class="btn" id="btn-top">🗺️ Top-Down</button>
+      <div style="width: 1px; height: 24px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
+      <button class="btn" id="btn-xray">⚡ X-Ray ECUs</button>
+    </div>
+  </div>
+
+  <!-- 3D Projected Sensor Overlay Pins & Hover Tooltip -->
+  <div id="sensor-labels-overlay"></div>
+  <div id="sensor-hover-tooltip"></div>
+
+  <!-- Attack Alert Banner -->
+  <div class="attack-banner" id="attack-banner">
+    <div class="attack-banner-title">
+      <span>🚨 MALICIOUS INJECTION DETECTED</span>
+    </div>
+    <div class="attack-banner-details" id="attack-details">
+      IMU_ACCEL_X: JUMP ATTACK | Ground Truth: +0.28 vs Wire: -18.43 m/s² | Trust: 0.45
+    </div>
+  </div>
+
+  <!-- Left HUD: Kinematic Instruments -->
+  <div class="hud-left">
+    <div class="card">
+      <div class="card-title">
+        <span>Vehicle Speed</span>
+        <span id="speed-mps">0.0 m/s</span>
+      </div>
+      <div class="speedometer">
+        <div class="speed-val" id="speed-kmh">0.0</div>
+        <div class="speed-unit">KM/H</div>
+      </div>
+      <div class="meter-bar-container">
+        <div class="meter-bar" id="speed-bar"></div>
+      </div>
+      
+      <div class="kinematic-grid">
+        <div class="kin-item">
+          <div class="kin-label">Long. Accel (ax)</div>
+          <div class="kin-val" id="val-accel">0.00 m/s²</div>
+        </div>
+        <div class="kin-item">
+          <div class="kin-label">Yaw Rate (r)</div>
+          <div class="kin-val" id="val-yaw">0.00 deg/s</div>
+        </div>
+        <div class="kin-item">
+          <div class="kin-label">Steering Angle</div>
+          <div class="kin-val" id="val-steer">0.0°</div>
+        </div>
+        <div class="kin-item">
+          <div class="kin-label">Brake Pressure</div>
+          <div class="kin-val" id="val-brake">0.0 bar</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right HUD: Zero Trust Policy & Actuation -->
+  <div class="hud-right">
+    <!-- 3-Section Phase Card -->
+    <div class="card" id="section-card" style="border-left: 4px solid var(--accent-green); transition: all 0.3s ease;">
+      <div class="card-title">
+        <span>Active Stage</span>
+        <span id="section-phase-badge" style="color: var(--accent-green); font-weight: 800;">PART 1 / 3</span>
+      </div>
+      <div id="section-title-display" style="font-size: 13px; font-weight: 800; color: #fff;">
+        PART 1: NORMAL BASELINE
+      </div>
+      <div id="section-desc-display" style="font-size: 11px; color: var(--text-dim); margin-top: 4px; line-height: 1.4;">
+        Cruising at 50 km/h. Zero attacks, no cyber intervention needed.
+      </div>
+      
+      <!-- Attacked Sensor & Verifier Audit Box -->
+      <div id="attack-target-box" style="margin-top: 10px; padding: 10px; background: rgba(18, 24, 38, 0.95); border-radius: 8px; border: 1.5px solid rgba(255, 0, 85, 0.4); display: none;">
+        <div style="font-size: 10px; color: #ff88a3; text-transform: uppercase; font-weight: 800; display: flex; align-items: center; gap: 4px;">
+          <span>🚨 SENSOR CAUSING ISSUE:</span>
+        </div>
+        <div id="attack-target-sensor" style="font-size: 13px; font-weight: 900; color: #ff0055; margin-top: 3px; line-height: 1.3;">
+          Steering Angle Sensor (STEER_ANGLE)
+        </div>
+        <div id="attack-target-anomaly" style="font-size: 10px; color: #ffccd9; margin-top: 2px; font-family: monospace;">
+          Attack: SPOOF | Wire: +35.2° vs True: 0.0°
+        </div>
+        
+        <!-- Verification Section -->
+        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1);">
+          <div style="font-size: 10px; color: var(--accent-yellow); text-transform: uppercase; font-weight: 800; display: flex; align-items: center; gap: 4px;">
+            <span>🛡️ SENSORS BEING USED TO VERIFY IT:</span>
+          </div>
+          <div id="verifiers-list-container" style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px;">
+            <!-- Dynamically populated verifier badges -->
+          </div>
+          <div id="verification-proof-text" style="font-size: 9.5px; color: #8bc34a; margin-top: 6px; line-height: 1.35; background: rgba(0,0,0,0.35); padding: 5px 7px; border-radius: 4px; border-left: 3px solid var(--accent-yellow);">
+            Ackermann Kinematics: Cross-checking IMU Yaw Rate and Wheel Speed Differential.
+          </div>
+        </div>
+
+        <div id="attack-defense-status" style="font-size: 11px; font-weight: 700; color: #00f0ff; margin-top: 8px;">
+          🛡️ ZTA: REVOKED & SYNTHESIZED
+        </div>
+        <div id="attack-quarantine-status"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Zero Trust Policy Engine (PEP)</span>
+        <span>24 NODES</span>
+      </div>
+      <div class="actuator-badge actuator-normal" id="actuator-badge">
+        <span id="actuator-icon">🛡️</span>
+        <span id="actuator-text">ACTUATOR: NORMAL</span>
+      </div>
+      
+      <div style="margin-top: 10px; font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px;">
+        Revoked Sensor Nodes (<span id="revoked-count">0</span>)
+      </div>
+      <div class="revoked-list" id="revoked-container">
+        <span style="font-size: 11px; color: var(--accent-green);">All sensors authorized & active</span>
+      </div>
+      
+      <div style="margin-top: 12px; display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim);">
+        <span>ZTA Decision Latency:</span>
+        <span style="color: var(--accent-cyan); font-weight: 700;">0.098 ms</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Scrubber & Playback Controls -->
+  <div class="hud-bottom">
+    <div class="scrubber-row">
+      <div class="time-display" id="time-display">00:00.0 / 25:00.0</div>
+      <div class="timeline-track-wrap" id="timeline-wrap">
+        <div class="timeline-bg" id="timeline-bg">
+          <div class="timeline-sec-band band-sec1" title="Part 1: Normal Baseline (0:00 - 8:20)"></div>
+          <div class="timeline-sec-band band-sec2" title="Part 2: Unprotected Attacks & Drift (8:20 - 16:40)"></div>
+          <div class="timeline-sec-band band-sec3" title="Part 3: ZTA Defense vs Progressive Attacks (16:40 - 25:00)"></div>
+          <!-- Attack Zones are injected dynamically here -->
+          <div class="timeline-progress" id="timeline-progress"></div>
+        </div>
+        <div class="scrubber-handle" id="scrubber-handle"></div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="playback-buttons">
+        <button class="play-btn" id="btn-play">⏸</button>
+        <button class="btn" id="btn-step-back">⏮ -5s</button>
+        <button class="btn" id="btn-step-fwd">+5s ⏭</button>
+        <button class="jump-btn" id="btn-jump-attack">⚡ Next Attack</button>
+        <button class="jump-btn" id="btn-jump-p2-attack" onclick="jumpToNextAttack(2)" style="background: rgba(255, 0, 85, 0.2); border: 1px solid #ff0055; color: #ff88a3;">⚡ Next P2 Attack (Unprotected)</button>
+        <button class="jump-btn" id="btn-jump-p3-attack" onclick="jumpToNextAttack(3)" style="background: rgba(0, 240, 255, 0.2); border: 1px solid #00f0ff; color: #00f0ff;">🛡️ Next P3 Attack (ZTA Isolated)</button>
+      </div>
+
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <button class="sound-btn active" id="btn-sound">🔊 SFX: ON</button>
+        <div style="width: 1px; height: 20px; background: rgba(255,255,255,0.1);"></div>
+        <span style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Speed:</span>
+        <button class="speed-btn" data-speed="0.5">0.5x</button>
+        <button class="speed-btn active" data-speed="1.0">1.0x</button>
+        <button class="speed-btn" data-speed="2.0">2.0x</button>
+        <button class="speed-btn" data-speed="5.0">5.0x</button>
+        <button class="speed-btn" data-speed="10.0">10.0x</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js Visualizer Engine -->
+  <script>
+    // --- 1. TELEMETRY DATA INITIALIZATION ---
+    let telemetry = window.TELEMETRY_DATA || [];
+    if (!telemetry || telemetry.length === 0) {
+      alert("telemetry_data.js not found or empty! Please run tools/export_3d_telemetry.py");
+    }
+
+    const DURATION = telemetry.length > 0 ? telemetry[telemetry.length - 1].t : 300.0;
+
+    // Precompute cumulative traveled distance so scrubbing and jumping is physically exact
+    let cumDist = 0;
+    telemetry.forEach((f, i) => {
+      if (i > 0) {
+        const dt = f.t - telemetry[i - 1].t;
+        cumDist += f.speed * dt;
+      }
+      f.dist = cumDist;
+    });
+
+    let currentIndex = 0;
+    let isPlaying = true;
+    let playbackSpeed = 1.0;
+    let lastFrameTime = performance.now();
+    let currentCameraMode = "chase";
+    let isXray = false;
+    let soundEnabled = true;
+
+    // --- 2. AUDIO SYNTHESIZER (Web Audio API) ---
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let isScreeching = false;
+
+    function initAudio() {
+      if (!audioCtx && AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function playTireScreech() {
+      if (!soundEnabled || !audioCtx || isScreeching) return;
+      isScreeching = true;
+      try {
+        const bufferSize = audioCtx.sampleRate * 0.4;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(1400, audioCtx.currentTime);
+        filter.Q.setValueAtTime(4.0, audioCtx.currentTime);
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.38);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        noise.start();
+        setTimeout(() => { isScreeching = false; }, 400);
+      } catch (e) {
+        isScreeching = false;
+      }
+    }
+
+    let lastBeepTime = 0;
+    function playAlarmPing() {
+      if (!soundEnabled || !audioCtx) return;
+      const now = performance.now();
+      if (now - lastBeepTime < 500) return;
+      lastBeepTime = now;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    // --- 3. THREE.JS SCENE SETUP ---
+    const container = document.getElementById("webgl-canvas");
+    const viewportContainer = document.getElementById("viewport-container");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060911);
+    scene.fog = new THREE.FogExp2(0x060911, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(-2.1, 2.6, -7.5);
+    camera.lookAt(-2.1, 0.8, 8.0);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
+
+    let controls = null;
+    if (typeof THREE.OrbitControls !== "undefined") {
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.05;
+      controls.maxPolarAngle = Math.PI / 2 + 0.05;
+      controls.enabled = false;
+    }
+
+    // Lights
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    sunLight.position.set(20, 40, 20);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    scene.add(sunLight);
+
+    // Environment: Animated 2-Lane Bidirectional IIT Roorkee Campus Road (9.0m width)
+    // Left Lane: Ego Travel Direction (x = -2.1m)
+    // Right Lane: Oncoming Traffic Direction (x = +2.1m)
+    // Centerline: Double Yellow / Dashed Amber Divider (x = 0.0m)
+    const roadGroup = new THREE.Group();
+    scene.add(roadGroup);
+
+    const roadGeo = new THREE.PlaneGeometry(9.6, 400);
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x0e131d, roughness: 0.88, metalness: 0.15 });
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    roadMesh.rotation.x = -Math.PI / 2;
+    roadMesh.receiveShadow = true;
+    roadGroup.add(roadMesh);
+
+    // Campus Curbs & Greenery Sidewalk Shoulders
+    const curbGeo = new THREE.BoxGeometry(0.35, 0.25, 400);
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x222c3d, metalness: 0.5, roughness: 0.5 });
+    const leftCurb = new THREE.Mesh(curbGeo, curbMat);
+    leftCurb.position.set(-4.95, 0.12, 0);
+    roadGroup.add(leftCurb);
+
+    const rightCurb = new THREE.Mesh(curbGeo, curbMat);
+    rightCurb.position.set(4.95, 0.12, 0);
+    roadGroup.add(rightCurb);
+
+    // Campus Sidewalk Pavers
+    const sidewalkGeo = new THREE.PlaneGeometry(3.0, 400);
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x141a24, roughness: 0.95 });
+    const leftSidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+    leftSidewalk.rotation.x = -Math.PI / 2;
+    leftSidewalk.position.set(-6.5, 0.01, 0);
+    roadGroup.add(leftSidewalk);
+
+    const rightSidewalk = new THREE.Mesh(sidewalkGeo, sidewalkMat);
+    rightSidewalk.rotation.x = -Math.PI / 2;
+    rightSidewalk.position.set(6.5, 0.01, 0);
+    roadGroup.add(rightSidewalk);
+
+    // Outer Solid White Road Shoulder Edge Lines
+    const edgeLineGeo = new THREE.PlaneGeometry(0.18, 400);
+    const leftEdge = new THREE.Mesh(edgeLineGeo, new THREE.MeshBasicMaterial({ color: 0xd8e4f0 }));
+    leftEdge.rotation.x = -Math.PI / 2;
+    leftEdge.position.set(-4.5, 0.02, 0);
+    roadGroup.add(leftEdge);
+
+    const rightEdge = new THREE.Mesh(edgeLineGeo, new THREE.MeshBasicMaterial({ color: 0xd8e4f0 }));
+    rightEdge.rotation.x = -Math.PI / 2;
+    rightEdge.position.set(4.5, 0.02, 0);
+    roadGroup.add(rightEdge);
+
+    // Dynamic Skid Marks (Dark burned rubber lines)
+    const skidMarks = [];
+    const skidGeo = new THREE.PlaneGeometry(0.28, 18);
+    const skidMat = new THREE.MeshBasicMaterial({ color: 0x050608, transparent: true, opacity: 0.0 });
+    for (let i = 0; i < 4; i++) {
+      const sm = new THREE.Mesh(skidGeo, skidMat.clone());
+      sm.rotation.x = -Math.PI / 2;
+      sm.position.y = 0.015;
+      roadGroup.add(sm);
+      skidMarks.push(sm);
+    }
+    // Skid marks positions aligned with 4 wheels (centered around ego lane x = -2.1m)
+    skidMarks[0].position.x = 2.1 - 1.05; skidMarks[0].position.z = -2;
+    skidMarks[1].position.x = 2.1 + 1.05; skidMarks[1].position.z = -2;
+    skidMarks[2].position.x = 2.1 - 1.05; skidMarks[2].position.z = -12;
+    skidMarks[3].position.x = 2.1 + 1.05; skidMarks[3].position.z = -12;
+
+    // Single Center Dividing Stripes (Separates Normal Lane from Incoming/Oncoming Lane)
+    // Runs right down x = 0.0m!
+    const stripeCount = 20;
+    const stripes = [];
+    const stripeGeo = new THREE.PlaneGeometry(0.22, 6.0);
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.90 }); // Vibrant Yellow Indian/Campus divider
+
+    for (let i = 0; i < stripeCount; i++) {
+      const stripeMesh = new THREE.Mesh(stripeGeo, stripeMat);
+      stripeMesh.rotation.x = -Math.PI / 2;
+      stripeMesh.position.set(0.0, 0.02, 200 - (i * 20));
+      roadGroup.add(stripeMesh);
+      stripes.push({ mesh: stripeMesh, index: i });
+    }
+
+    // --- Dynamic Campus Circular Roundabout (Thomason Building Circle) ---
+    // Authentic IIT Roorkee 4-way circular junction with central Thomason Tower monument!
+    const roundaboutGroup = new THREE.Group();
+    roadGroup.add(roundaboutGroup);
+
+    // 1. Outer Asphalt Junction Circle (Radius = 15.5m)
+    const junctionRingGeo = new THREE.RingGeometry(0, 15.5, 48);
+    const junctionRingMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, roughness: 0.90 });
+    const junctionRingMesh = new THREE.Mesh(junctionRingGeo, junctionRingMat);
+    junctionRingMesh.rotation.x = -Math.PI / 2;
+    junctionRingMesh.position.y = 0.012;
+    roundaboutGroup.add(junctionRingMesh);
+
+    // 1b. East-West Crossing Campus Boulevards (Branching cross-streets)
+    const crossRoadGeo = new THREE.PlaneGeometry(36, 9.6);
+    const crossRoadMesh = new THREE.Mesh(crossRoadGeo, junctionRingMat);
+    crossRoadMesh.rotation.x = -Math.PI / 2;
+    crossRoadMesh.position.y = 0.011;
+    roundaboutGroup.add(crossRoadMesh);
+
+    // Cross Road Curbs
+    const crossCurbGeo = new THREE.BoxGeometry(36, 0.25, 0.35);
+    const curbMatCommon = new THREE.MeshStandardMaterial({ color: 0x222c3d, metalness: 0.5, roughness: 0.5 });
+    const crossCurbN = new THREE.Mesh(crossCurbGeo, curbMatCommon);
+    crossCurbN.position.set(0, 0.12, 4.95);
+    roundaboutGroup.add(crossCurbN);
+    const crossCurbS = new THREE.Mesh(crossCurbGeo, curbMatCommon);
+    crossCurbS.position.set(0, 0.12, -4.95);
+    roundaboutGroup.add(crossCurbS);
+
+    // 2. Central Landscaped Traffic Island (Radius = 5.2m, Height = 0.45m)
+    const islandGeo = new THREE.CylinderGeometry(5.2, 5.2, 0.45, 40);
+    const islandMat = new THREE.MeshStandardMaterial({ color: 0x0e301d, roughness: 0.85 }); // Rich campus lawn
+    const islandMesh = new THREE.Mesh(islandGeo, islandMat);
+    islandMesh.position.set(0, 0.22, 0);
+    roundaboutGroup.add(islandMesh);
+
+    // Curb Ring around Island (Raised White Stone)
+    const islandCurbGeo = new THREE.RingGeometry(5.0, 5.4, 40);
+    const islandCurbMat = new THREE.MeshStandardMaterial({ color: 0xe8eef5, roughness: 0.4 });
+    const islandCurbMesh = new THREE.Mesh(islandCurbGeo, islandCurbMat);
+    islandCurbMesh.rotation.x = -Math.PI / 2;
+    islandCurbMesh.position.y = 0.45;
+    roundaboutGroup.add(islandCurbMesh);
+
+    // 3. Iconic Thomason Memorial Tower (IIT Roorkee Landmark)
+    const monumentGroup = new THREE.Group();
+    roundaboutGroup.add(monumentGroup);
+
+    // Plinth Base (White marble tiered pedestal)
+    const basePlinthGeo = new THREE.BoxGeometry(3.2, 0.8, 3.2);
+    const marbleMat = new THREE.MeshStandardMaterial({ color: 0xded8cc, roughness: 0.3, metalness: 0.1 });
+    const basePlinth = new THREE.Mesh(basePlinthGeo, marbleMat);
+    basePlinth.position.set(0, 0.85, 0);
+    monumentGroup.add(basePlinth);
+
+    // Main Sandstone Architectural Tower
+    const towerGeo = new THREE.BoxGeometry(2.0, 4.2, 2.0);
+    const sandstoneMat = new THREE.MeshStandardMaterial({ color: 0xb55a36, roughness: 0.65 }); // IITR red sandstone
+    const towerMesh = new THREE.Mesh(towerGeo, sandstoneMat);
+    towerMesh.position.set(0, 3.35, 0);
+    monumentGroup.add(towerMesh);
+
+    // 4 Corner Architectural Columns
+    const colGeo = new THREE.CylinderGeometry(0.18, 0.22, 4.2, 12);
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+    [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]].forEach(([cx, cz]) => {
+      const col = new THREE.Mesh(colGeo, colMat);
+      col.position.set(cx, 3.35, cz);
+      monumentGroup.add(col);
+    });
+
+    // Circular Clock Dial / IIT Roorkee Crest
+    const clockGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.08, 20);
+    clockGeo.rotateX(Math.PI / 2);
+    const clockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffeeaa, emissiveIntensity: 0.3 });
+    const clockMesh = new THREE.Mesh(clockGeo, clockMat);
+    clockMesh.position.set(0, 4.2, 1.05);
+    monumentGroup.add(clockMesh);
+
+    // Neoclassical Cupola Dome on Top
+    const domeGeo = new THREE.SphereGeometry(1.2, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+    const domeMat = new THREE.MeshStandardMaterial({ color: 0xf0ece1, roughness: 0.25 });
+    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    domeMesh.position.set(0, 5.45, 0);
+    monumentGroup.add(domeMesh);
+
+    // Golden Spire Finial
+    const spireGeo = new THREE.ConeGeometry(0.12, 1.4, 12);
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.8, roughness: 0.2 });
+    const spireMesh = new THREE.Mesh(spireGeo, goldMat);
+    spireMesh.position.set(0, 7.3, 0);
+    monumentGroup.add(spireMesh);
+
+    // 4. Circular Yellow Yield Line (Radius = 9.0m)
+    const yieldRingGeo = new THREE.RingGeometry(8.8, 9.2, 40);
+    const yieldRingMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.85 });
+    const yieldRing = new THREE.Mesh(yieldRingGeo, yieldRingMat);
+    yieldRing.rotation.x = -Math.PI / 2;
+    yieldRing.position.y = 0.016;
+    roundaboutGroup.add(yieldRing);
+
+    // 5. Crosswalk Zebra Stripes
+    for (let c = -3; c <= 3; c++) {
+      const zebraN = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 3.0), new THREE.MeshBasicMaterial({ color: 0xdddddd }));
+      zebraN.rotation.x = -Math.PI / 2;
+      zebraN.position.set(c * 0.9, 0.02, 14.0);
+      roundaboutGroup.add(zebraN);
+
+      const zebraS = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 3.0), new THREE.MeshBasicMaterial({ color: 0xdddddd }));
+      zebraS.rotation.x = -Math.PI / 2;
+      zebraS.position.set(c * 0.9, 0.02, -14.0);
+      roundaboutGroup.add(zebraS);
+    }
+
+    // 6. Four Campus Street Lamps around the Roundabout
+    const lampGeo = new THREE.CylinderGeometry(0.08, 0.12, 4.5, 12);
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0x1a2230, metalness: 0.7 });
+    const lanternGeo = new THREE.SphereGeometry(0.28, 12, 12);
+    const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfff0cc, emissive: 0xffdd88, emissiveIntensity: 2.0 });
+
+    [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([lx, lz]) => {
+      const lampPost = new THREE.Group();
+      lampPost.position.set(lx, 0, lz);
+      const pole = new THREE.Mesh(lampGeo, lampMat);
+      pole.position.y = 2.25;
+      lampPost.add(pole);
+      const bulb = new THREE.Mesh(lanternGeo, lanternMat);
+      bulb.position.y = 4.6;
+      lampPost.add(bulb);
+      roundaboutGroup.add(lampPost);
+    });
+
+    // 7. Campus Signboard: "🏛️ IIT ROORKEE - THOMASON CIRCLE"
+    const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.2), new THREE.MeshStandardMaterial({ color: 0x8899aa }));
+    signPole.position.set(6.2, 1.6, 13.0);
+    roundaboutGroup.add(signPole);
+
+    // Canvas Sign Texture
+    const signCanvas = document.createElement("canvas");
+    signCanvas.width = 512;
+    signCanvas.height = 192;
+    const sctx = signCanvas.getContext("2d");
+    sctx.fillStyle = "#00284d";
+    sctx.fillRect(0, 0, 512, 192);
+    sctx.strokeStyle = "#ffb703";
+    sctx.lineWidth = 8;
+    sctx.strokeRect(6, 6, 500, 180);
+    sctx.fillStyle = "#ffffff";
+    sctx.font = "bold 26px -apple-system, sans-serif";
+    sctx.textAlign = "center";
+    sctx.fillText("🏛️ IIT ROORKEE", 256, 50);
+    sctx.font = "bold 28px -apple-system, sans-serif";
+    sctx.fillStyle = "#ffb703";
+    sctx.fillText("THOMASON MONUMENT CIRCLE", 256, 105);
+    sctx.font = "19px -apple-system, sans-serif";
+    sctx.fillStyle = "#99ddff";
+    sctx.fillText("KEEP LEFT • ROUNDABOUT JUNCTION", 256, 155);
+
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    const signBoardMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 });
+    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.2, 0.1), signBoardMat);
+    signBoard.position.set(6.2, 2.8, 13.0);
+    roundaboutGroup.add(signBoard);
+
+    const gridHelper = new THREE.GridHelper(400, 80, 0x00f0ff, 0x1b2735);
+    gridHelper.position.y = -0.05;
+    scene.add(gridHelper);
+
+    // --- Traffic Vehicles Pool (Surrounding Highway Traffic) ---
+    const trafficCars = [];
+    const trafficGroup = new THREE.Group();
+    scene.add(trafficGroup);
+
+    const trafficGlassMat = new THREE.MeshBasicMaterial({ color: 0x182433, transparent: true, opacity: 0.8 });
+    const trafficWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 16);
+    trafficWheelGeo.rotateZ(Math.PI / 2);
+    const trafficWheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+
+    const trafficConfigs = [
+      { name: "Silver Fast Sedan", color: 0xb8c0cc, metalness: 0.85, w: 1.9, h: 0.6, l: 4.3 },
+      { name: "Red Compact SUV",    color: 0xaa2233, metalness: 0.50, w: 2.0, h: 0.75, l: 4.4 },
+      { name: "Pearl Lead Car",     color: 0xe8ecf0, metalness: 0.85, w: 1.9, h: 0.6, l: 4.2 },
+      { name: "Black Coupe",        color: 0x1a1c20, metalness: 0.90, w: 1.9, h: 0.55, l: 4.2 },
+      { name: "Cyan Hatchback",     color: 0x00a8cc, metalness: 0.60, w: 1.85, h: 0.65, l: 3.9 },
+      { name: "Amber SUV",          color: 0xd65a00, metalness: 0.75, w: 2.0, h: 0.65, l: 4.4 }
+    ];
+
+    for (let i = 0; i < 6; i++) {
+      const cfg = trafficConfigs[i];
+      const tg = new THREE.Group();
+
+      const tMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.35, metalness: cfg.metalness });
+      const tBody = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, cfg.l), tMat);
+      tBody.position.y = cfg.h * 0.5 + 0.25;
+      tBody.castShadow = true;
+      tg.add(tBody);
+
+      const tCabin = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.8, cfg.h * 0.9, cfg.l * 0.5), trafficGlassMat);
+      tCabin.position.set(0, cfg.h + 0.32, -0.2);
+      tg.add(tCabin);
+
+      // 4 Working Wheels
+      const wheels = [];
+      const wheelOffsets = [
+        [-cfg.w * 0.5, 0.32, cfg.l * 0.3],
+        [ cfg.w * 0.5, 0.32, cfg.l * 0.3],
+        [-cfg.w * 0.5, 0.32, -cfg.l * 0.3],
+        [ cfg.w * 0.5, 0.32, -cfg.l * 0.3]
+      ];
+      wheelOffsets.forEach(wo => {
+        const wm = new THREE.Mesh(trafficWheelGeo, trafficWheelMat);
+        wm.position.set(wo[0], wo[1], wo[2]);
+        tg.add(wm);
+        wheels.push(wm);
+      });
+
+      // Dual Taillights (with dynamic braking glow)
+      const tailMat = new THREE.MeshStandardMaterial({
+        color: 0xff1100,
+        emissive: 0x770000,
+        emissiveIntensity: 0.8
+      });
+      const tTail = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.85, 0.1, 0.05), tailMat);
+      tTail.position.set(0, cfg.h * 0.5 + 0.35, -cfg.l * 0.5 - 0.02);
+      tg.add(tTail);
+
+      // Dual Headlights
+      const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const tHead = new THREE.Mesh(new THREE.BoxGeometry(cfg.w * 0.85, 0.1, 0.05), headMat);
+      tHead.position.set(0, cfg.h * 0.5 + 0.32, cfg.l * 0.5 + 0.02);
+      tg.add(tHead);
+
+      // 3D HUD Billboard Sprite Tag
+      const canvas = document.createElement("canvas");
+      canvas.width = 256; canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      const labelTexture = new THREE.CanvasTexture(canvas);
+      const labelMat = new THREE.SpriteMaterial({ map: labelTexture, transparent: true });
+      const labelSprite = new THREE.Sprite(labelMat);
+      labelSprite.position.set(0, cfg.h + 1.25, 0);
+      labelSprite.scale.set(3.4, 0.85, 1.0);
+      tg.add(labelSprite);
+
+      tg.userData = {
+        config: cfg,
+        wheels: wheels,
+        tailMat: tailMat,
+        labelCanvas: canvas,
+        labelCtx: ctx,
+        labelTexture: labelTexture,
+        lastStatus: ""
+      };
+
+      tg.visible = false;
+      trafficGroup.add(tg);
+      trafficCars.push(tg);
+    }
+
+    // --- 4. PROCEDURAL 3D CAV MODEL ---
+    const carRoot = new THREE.Group();
+    scene.add(carRoot);
+
+    const carBodyGroup = new THREE.Group();
+    carRoot.add(carBodyGroup);
+
+    // 3D Protective Forcefield Hologram (Shield Bubble)
+    const shieldGeo = new THREE.SphereGeometry(2.8, 24, 16);
+    shieldGeo.scale(1.0, 0.65, 1.4);
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.0
+    });
+    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    shieldMesh.position.set(0, 0.8, 0);
+    shieldMesh.visible = false;
+    carRoot.add(shieldMesh);
+
+    // Body paint material
+    const bodyPaintMat = new THREE.MeshPhysicalMaterial({
+      color: 0x16243b,
+      metalness: 0.85,
+      roughness: 0.25,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.1
+    });
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0a1420,
+      metalness: 0.1,
+      roughness: 0.1,
+      transmission: 0.75,
+      transparent: true,
+      opacity: 0.85
+    });
+
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x0a0d14, metalness: 0.5, roughness: 0.5 });
+
+    // Chassis
+    const chassisMesh = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.6, 4.4), bodyPaintMat);
+    chassisMesh.position.y = 0.55;
+    chassisMesh.castShadow = true;
+    chassisMesh.receiveShadow = true;
+    carBodyGroup.add(chassisMesh);
+
+    // Cabin
+    const cabinMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.2), glassMat);
+    cabinMesh.position.set(0, 1.05, -0.2);
+    cabinMesh.castShadow = true;
+    carBodyGroup.add(cabinMesh);
+
+    // Roof
+    const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 1.8), bodyPaintMat);
+    roofMesh.position.set(0, 1.38, -0.2);
+    carBodyGroup.add(roofMesh);
+
+    // Roof Emergency Strobe Siren Beacon
+    const sirenGroup = new THREE.Group();
+    sirenGroup.position.set(0, 1.45, -0.2);
+    carBodyGroup.add(sirenGroup);
+
+    const sirenMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.15, 0.12, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff0000 })
+    );
+    sirenGroup.add(sirenMesh);
+
+    const sirenLight = new THREE.PointLight(0xff0000, 0, 15);
+    sirenLight.position.set(0, 0.2, 0);
+    sirenGroup.add(sirenLight);
+
+    // 4 Corner Hazard Amber Blinkers
+    const hazardLights = [];
+    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+    const hazardGeo = new THREE.SphereGeometry(0.08, 12, 12);
+    const hazardPositions = [
+      [-0.95, 0.6, 2.15],
+      [0.95, 0.6, 2.15],
+      [-0.95, 0.6, -2.15],
+      [0.95, 0.6, -2.15]
+    ];
+    hazardPositions.forEach(hp => {
+      const hMesh = new THREE.Mesh(hazardGeo, hazardMat);
+      hMesh.position.set(hp[0], hp[1], hp[2]);
+      hMesh.visible = false;
+      carBodyGroup.add(hMesh);
+      hazardLights.push(hMesh);
+    });
+
+    // Headlights
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xe0f8ff });
+    const hlLeft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.1), hlMat);
+    hlLeft.position.set(-0.75, 0.65, 2.21);
+    carBodyGroup.add(hlLeft);
+
+    const hlRight = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.1), hlMat);
+    hlRight.position.set(0.75, 0.65, 2.21);
+    carBodyGroup.add(hlRight);
+
+    const spotL = new THREE.SpotLight(0xaae8ff, 3.0, 40, Math.PI / 6, 0.4, 1.0);
+    spotL.position.set(-0.75, 0.65, 2.2);
+    spotL.target.position.set(-0.75, 0, 30);
+    scene.add(spotL); scene.add(spotL.target);
+
+    const spotR = new THREE.SpotLight(0xaae8ff, 3.0, 40, Math.PI / 6, 0.4, 1.0);
+    spotR.position.set(0.75, 0.65, 2.2);
+    spotR.target.position.set(0.75, 0, 30);
+    scene.add(spotR); scene.add(spotR.target);
+
+    // Taillights (Intense Glowing Brake Bar)
+    const taillightMat = new THREE.MeshStandardMaterial({
+      color: 0x550000,
+      emissive: 0x880000,
+      emissiveIntensity: 0.8
+    });
+    const taillightMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.08), taillightMat);
+    taillightMesh.position.set(0, 0.75, -2.22);
+    carBodyGroup.add(taillightMesh);
+
+    const brakeGlowLight = new THREE.PointLight(0xff0000, 0.5, 12);
+    brakeGlowLight.position.set(0, 0.75, -2.6);
+    carBodyGroup.add(brakeGlowLight);
+
+    // 4 Articulated Wheels & Glowing Brake Discs
+    const wheelMeshes = [];
+    const wheelSteerPivots = [];
+    const brakeDiscs = [];
+
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd0d8e0, metalness: 0.9, roughness: 0.2 });
+    const brakeMatTemplate = new THREE.MeshStandardMaterial({
+      color: 0x222222,
+      metalness: 0.8,
+      roughness: 0.3,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0
+    });
+
+    const wheelPositions = [
+      { name: "FL", x: -1.05, y: 0.35, z: 1.35, isFront: true },
+      { name: "FR", x: 1.05, y: 0.35, z: 1.35, isFront: true },
+      { name: "RL", x: -1.05, y: 0.35, z: -1.35, isFront: false },
+      { name: "RR", x: 1.05, y: 0.35, z: -1.35, isFront: false },
+    ];
+
+    wheelPositions.forEach((pos) => {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(pos.x, pos.y, pos.z);
+      carBodyGroup.add(steerPivot);
+      if (pos.isFront) wheelSteerPivots.push(steerPivot);
+
+      const spinGroup = new THREE.Group();
+      steerPivot.add(spinGroup);
+      wheelMeshes.push(spinGroup);
+
+      const tireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 24);
+      tireGeo.rotateZ(Math.PI / 2);
+      const tireMesh = new THREE.Mesh(tireGeo, tireMat);
+      tireMesh.castShadow = true;
+      spinGroup.add(tireMesh);
+
+      const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.29, 12);
+      rimGeo.rotateZ(Math.PI / 2);
+      const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+      spinGroup.add(rimMesh);
+
+      const discGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.05, 16);
+      discGeo.rotateZ(Math.PI / 2);
+      const bMat = brakeMatTemplate.clone();
+      const discMesh = new THREE.Mesh(discGeo, bMat);
+      discMesh.position.x = pos.x > 0 ? -0.06 : 0.06;
+      steerPivot.add(discMesh);
+      brakeDiscs.push(bMat);
+    });
+
+    // --- 5. TIRE SMOKE PARTICLE SYSTEM ---
+    const smokeParticles = [];
+    const smokeGeo = new THREE.DodecahedronGeometry(0.18, 1);
+    const smokeMat = new THREE.MeshBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.0 });
+    for (let i = 0; i < 40; i++) {
+      const p = new THREE.Mesh(smokeGeo, smokeMat.clone());
+      p.visible = false;
+      scene.add(p);
+      smokeParticles.push({
+        mesh: p,
+        vx: 0, vy: 0, vz: 0,
+        life: 0, maxLife: 1.0
+      });
+    }
+
+    function emitTireSmoke() {
+      wheelPositions.forEach(wp => {
+        const inactive = smokeParticles.find(sp => !sp.mesh.visible);
+        if (inactive) {
+          inactive.mesh.visible = true;
+          inactive.mesh.position.set(wp.x + (Math.random() - 0.5) * 0.2, 0.15, wp.z - 0.2);
+          inactive.vx = (Math.random() - 0.5) * 0.8;
+          inactive.vy = 0.8 + Math.random() * 0.8;
+          inactive.vz = -2.0 - Math.random() * 2.0;
+          inactive.life = 0;
+          inactive.maxLife = 0.5 + Math.random() * 0.4;
+          inactive.mesh.scale.set(0.6, 0.6, 0.6);
+          inactive.mesh.material.opacity = 0.7;
+        }
+      });
+    }
+
+    function updateSmokeParticles(dt) {
+      smokeParticles.forEach(sp => {
+        if (sp.mesh.visible) {
+          sp.life += dt;
+          if (sp.life >= sp.maxLife) {
+            sp.mesh.visible = false;
+          } else {
+            sp.mesh.position.x += sp.vx * dt;
+            sp.mesh.position.y += sp.vy * dt;
+            sp.mesh.position.z += sp.vz * dt;
+            const progress = sp.life / sp.maxLife;
+            sp.mesh.scale.setScalar(0.6 + progress * 2.5);
+            sp.mesh.material.opacity = (1.0 - progress) * 0.6;
+          }
+        }
+      });
+    }
+
+    // --- 6. 24 SPATIAL ECU NODES & PHYSICAL SPECIFICATIONS ---
+    const SENSOR_SPECS = {
+      SPEED_VEH: {
+        name: "Vehicle Speedometer Cluster",
+        short: "Speed",
+        subsystem: "Propulsion & Telemetry",
+        unit: "km/h",
+        verifiers: ["WHEEL_SPD_FL", "WHEEL_SPD_FR", "WHEEL_SPD_RL", "WHEEL_SPD_RR", "IMU_ACCEL_X"],
+        proof: "4-Wheel Hub Consensus: v = mean(ω_i · R) and IMU Accel Integral v = ∫ a_x dt"
+      },
+      STEER_ANGLE: {
+        name: "Steering Angle Sensor (SAS)",
+        short: "Steer Angle",
+        subsystem: "Chassis & EPS Control",
+        unit: "°",
+        verifiers: ["IMU_YAW_RATE", "WHEEL_SPD_FL", "WHEEL_SPD_FR", "SPEED_VEH"],
+        proof: "Ackermann Kinematics: r = (v/L)·tan(δ) & Differential Hub Speeds Δv_w = r·W"
+      },
+      IMU_ACCEL_X: {
+        name: "IMU Longitudinal Accelerometer",
+        short: "Long. Accel",
+        subsystem: "Inertial Measurement (CG)",
+        unit: "m/s²",
+        verifiers: ["SPEED_VEH", "THROTTLE_POS", "BRAKE_PRESS"],
+        proof: "Kinematic Differentiator: a_x = dv/dt correlated with Throttle and Hydraulic Brake Pressure"
+      },
+      IMU_YAW_RATE: {
+        name: "IMU Yaw Rate Gyroscope",
+        short: "Yaw Rate Gyro",
+        subsystem: "Inertial Measurement (CG)",
+        unit: "deg/s",
+        verifiers: ["STEER_ANGLE", "SPEED_VEH", "WHEEL_SPD_RL", "WHEEL_SPD_RR"],
+        proof: "Bicycle Kinematic Model: r = (v/L)·tan(δ) & Rear Hub Differential Speed (v_RR - v_RL)/W"
+      },
+      BRAKE_PRESS: {
+        name: "Brake Master Cylinder",
+        short: "Brake Press",
+        subsystem: "Hydraulic Braking",
+        unit: "bar",
+        verifiers: ["IMU_ACCEL_X", "WHEEL_SPD_FL", "WHEEL_SPD_FR", "WHEEL_SPD_RL", "WHEEL_SPD_RR"],
+        proof: "Deceleration Correlation: Hydraulic pressure P_brake must induce negative a_x and hub deceleration"
+      },
+      THROTTLE_POS: {
+        name: "Electronic Throttle Position (TPS)",
+        short: "Throttle Pos",
+        subsystem: "Powertrain",
+        unit: "%",
+        verifiers: ["ENGINE_RPM", "IMU_ACCEL_X", "SPEED_VEH"],
+        proof: "Powertrain Torque Model: Throttle valve opening correlates with Engine RPM surge and positive a_x"
+      },
+      WHEEL_SPD_FL: {
+        name: "Wheel Hub Speed Front-Left",
+        short: "Wheel Hub FL",
+        subsystem: "Wheel Speed Hub",
+        unit: "km/h",
+        verifiers: ["WHEEL_SPD_FR", "WHEEL_SPD_RL", "WHEEL_SPD_RR", "SPEED_VEH"],
+        proof: "Multi-Hub Kinematic Consistency: Hub speed must match vehicle speed within Ackermann turn radius bounds"
+      },
+      WHEEL_SPD_FR: {
+        name: "Wheel Hub Speed Front-Right",
+        short: "Wheel Hub FR",
+        subsystem: "Wheel Speed Hub",
+        unit: "km/h",
+        verifiers: ["WHEEL_SPD_FL", "WHEEL_SPD_RL", "WHEEL_SPD_RR", "SPEED_VEH"],
+        proof: "Multi-Hub Kinematic Consistency: Hub speed must match vehicle speed within Ackermann turn radius bounds"
+      },
+      WHEEL_SPD_RL: {
+        name: "Wheel Hub Speed Rear-Left",
+        short: "Wheel Hub RL",
+        subsystem: "Wheel Speed Hub",
+        unit: "km/h",
+        verifiers: ["WHEEL_SPD_RR", "WHEEL_SPD_FL", "SPEED_VEH"],
+        proof: "Rear Axle Wheel Speed Consistency: Evaluated against longitudinal vehicle speed and yaw rate"
+      },
+      WHEEL_SPD_RR: {
+        name: "Wheel Hub Speed Rear-Right",
+        short: "Wheel Hub RR",
+        subsystem: "Wheel Speed Hub",
+        unit: "km/h",
+        verifiers: ["WHEEL_SPD_RL", "WHEEL_SPD_FR", "SPEED_VEH"],
+        proof: "Rear Axle Wheel Speed Consistency: Evaluated against longitudinal vehicle speed and yaw rate"
+      },
+      RADAR_FWD: {
+        name: "Forward Long-Range Radar",
+        short: "Radar Fwd",
+        subsystem: "Perception & ADAS",
+        unit: "m",
+        verifiers: ["LIDAR_FWD", "ULTRASONIC_FL", "SPEED_VEH"],
+        proof: "Cross-Spectral Perception Fusion: Radar distance & Doppler velocity verified by LiDAR optical point cloud"
+      },
+      LIDAR_FWD: {
+        name: "Roof Solid-State LiDAR",
+        short: "LiDAR Roof",
+        subsystem: "Perception & ADAS",
+        unit: "m",
+        verifiers: ["RADAR_FWD", "ULTRASONIC_FL"],
+        proof: "Time-of-Flight Cross Check: 3D Point cloud obstacle boundaries verified by 77GHz millimeter-wave Radar"
+      },
+      GPS_LAT: {
+        name: "GNSS GPS Latitude",
+        short: "GPS Lat",
+        subsystem: "Localization & Nav",
+        unit: "°",
+        verifiers: ["SPEED_VEH", "IMU_YAW_RATE", "GPS_LON"],
+        proof: "Dead Reckoning Odometry: Coordinate delta Δlat verified by ∫ v·cos(ψ) dt from Speed and Yaw Gyro"
+      },
+      GPS_LON: {
+        name: "GNSS GPS Longitude",
+        short: "GPS Lon",
+        subsystem: "Localization & Nav",
+        unit: "°",
+        verifiers: ["SPEED_VEH", "IMU_YAW_RATE", "GPS_LAT"],
+        proof: "Dead Reckoning Odometry: Coordinate delta Δlon verified by ∫ v·sin(ψ) dt from Speed and Yaw Gyro"
+      },
+      ENGINE_RPM: {
+        name: "Powertrain Engine RPM",
+        short: "Engine RPM",
+        subsystem: "Powertrain",
+        unit: "RPM",
+        verifiers: ["THROTTLE_POS", "SPEED_VEH"],
+        proof: "Drivetrain Gear Ratio Consistency: RPM matches vehicle speed divided by effective transmission gear ratio"
+      },
+      BATTERY_V: {
+        name: "High-Voltage Battery BMS",
+        short: "HV Battery",
+        subsystem: "Electrical Power",
+        unit: "V",
+        verifiers: ["ENGINE_RPM", "THROTTLE_POS"],
+        proof: "Power Load Correlation: DC bus voltage drop correlated with motor/alternator electrical load draw"
+      },
+      ENGINE_TEMP: {
+        name: "Coolant Temperature",
+        short: "Engine Temp",
+        subsystem: "Powertrain Thermal",
+        unit: "°C",
+        verifiers: ["ENGINE_RPM", "CABIN_TEMP"],
+        proof: "Thermodynamic Model: Engine thermal rise bounded by cumulative RPM power output and ambient climate"
+      },
+      CABIN_TEMP: {
+        name: "Cabin Climate Sensor",
+        short: "Cabin Temp",
+        subsystem: "Body & Comfort",
+        unit: "°C",
+        verifiers: ["ENGINE_TEMP"],
+        proof: "Thermal Boundary Envelope: Interior temperature bounded by ambient weather and HVAC system status"
+      },
+      DOOR_FL: {
+        name: "Driver Door Ajar Sensor",
+        short: "Door FL",
+        subsystem: "Body & Safety",
+        unit: "state",
+        verifiers: ["SPEED_VEH", "SEATBELT_DRV"],
+        proof: "Safety Interlock: Door latch status checked against vehicle motion interlock policy (speed > 5 km/h)"
+      },
+      SEATBELT_DRV: {
+        name: "Driver Seatbelt Buckle",
+        short: "Seatbelt",
+        subsystem: "Occupant Restraints",
+        unit: "state",
+        verifiers: ["AIRBAG_STATUS"],
+        proof: "Restraints Interlock: Buckle switch status cross-checked against Supplemental Restraint System (SRS)"
+      },
+      AIRBAG_STATUS: {
+        name: "Airbag / SRS Module",
+        short: "Airbag Module",
+        subsystem: "Occupant Restraints",
+        unit: "state",
+        verifiers: ["IMU_ACCEL_X", "SEATBELT_DRV"],
+        proof: "Crash Pulse Verification: Deployment readiness verified against extreme crash deceleration signatures"
+      },
+      TPMS_FL: {
+        name: "Tire Pressure Monitor (FL)",
+        short: "TPMS FL",
+        subsystem: "Chassis & Tires",
+        unit: "psi",
+        verifiers: ["WHEEL_SPD_FL", "SPEED_VEH"],
+        proof: "Indirect TPMS Wheel Radius: Under-inflated tire has reduced rolling radius, causing higher rotational ω"
+      },
+      ULTRASONIC_FL: {
+        name: "Front-Left Corner Sonar",
+        short: "Sonar FL",
+        subsystem: "Short-Range Proximity",
+        unit: "m",
+        verifiers: ["RADAR_FWD", "LIDAR_FWD"],
+        proof: "Near-Field Proximity Verification: Obstacle echo returns verified against Radar/LiDAR near-field sweep"
+      },
+      ULTRASONIC_RR: {
+        name: "Rear-Right Corner Sonar",
+        short: "Sonar RR",
+        subsystem: "Short-Range Proximity",
+        unit: "m",
+        verifiers: ["RADAR_FWD"],
+        proof: "Blind-Spot Proximity Verification: Ultrasonic sonar sweep bounded by spatial proximity map"
+      },
+      CENTRAL_GATEWAY: {
+        name: "Zero Trust PEP & Central Gateway Controller",
+        short: "PEP & VSS GATEWAY",
+        subsystem: "Vehicle Dynamic Control & PEP Engine",
+        unit: "",
+        verifiers: ["IMU_ACCEL_X", "IMU_YAW_RATE", "WHEEL_SPD_FL", "SPEED_VEH"],
+        proof: "Zero Trust Microsegmentation drops compromised CAN arbitration ID frames in <0.1ms; the Virtual Sensor Synthesizer (VSS) projects redundant kinematic consensus directly to powertrain actuators."
+      }
+    };
+
+    const ecuNodes = [
+      { id: "RADAR_FWD", label: "Radar Front", pos: [0, 0.45, 2.25] },
+      { id: "LIDAR_FWD", label: "LiDAR Roof", pos: [0, 1.48, 0.1] },
+      { id: "GPS_LAT", label: "GPS Antenna", pos: [0, 1.42, -1.0] },
+      { id: "GPS_LON", label: "GPS Mod", pos: [0.1, 1.42, -1.0] },
+      { id: "IMU_ACCEL_X", label: "IMU Accel (CG)", pos: [0, 0.4, 0] },
+      { id: "IMU_YAW_RATE", label: "IMU Yaw Rate", pos: [0.15, 0.4, 0] },
+      { id: "STEER_ANGLE", label: "Steer Angle ECU", pos: [-0.4, 0.85, 0.5] },
+      { id: "SPEED_VEH", label: "Speedo Cluster", pos: [-0.4, 0.95, 0.6] },
+      { id: "THROTTLE_POS", label: "Throttle Actuator", pos: [0.3, 0.4, 1.2] },
+      { id: "BRAKE_PRESS", label: "Brake Master Cyl", pos: [-0.3, 0.5, 1.3] },
+      { id: "WHEEL_SPD_FL", label: "Wheel Hub FL", pos: [-0.95, 0.35, 1.35] },
+      { id: "WHEEL_SPD_FR", label: "Wheel Hub FR", pos: [0.95, 0.35, 1.35] },
+      { id: "WHEEL_SPD_RL", label: "Wheel Hub RL", pos: [-0.95, 0.35, -1.35] },
+      { id: "WHEEL_SPD_RR", label: "Wheel Hub RR", pos: [0.95, 0.35, -1.35] },
+      { id: "BATTERY_V", label: "HV Battery ECU", pos: [0, 0.3, -0.6] },
+      { id: "ENGINE_RPM", label: "Powertrain ECU", pos: [0, 0.5, 1.5] },
+      { id: "ENGINE_TEMP", label: "Coolant Temp", pos: [-0.4, 0.5, 1.6] },
+      { id: "CABIN_TEMP", label: "HVAC Sensor", pos: [0, 0.8, 0.2] },
+      { id: "DOOR_FL", label: "Door Controller", pos: [-0.95, 0.7, 0.1] },
+      { id: "SEATBELT_DRV", label: "Restraints Module", pos: [-0.35, 0.65, -0.2] },
+      { id: "AIRBAG_STATUS", label: "Airbag Module", pos: [-0.4, 0.8, 0.4] },
+      { id: "TPMS_FL", label: "TPMS Receiver", pos: [-0.85, 0.45, 1.1] },
+      { id: "ULTRASONIC_FL", label: "Sonar Corner FL", pos: [-0.9, 0.3, 2.1] },
+      { id: "ULTRASONIC_RR", label: "Sonar Corner RR", pos: [0.9, 0.3, -2.1] },
+    ];
+
+    const nodeObjects = {};
+    const sensorHitMeshes = [];
+    const nodeBeaconGeo = new THREE.SphereGeometry(0.09, 16, 16);
+    const nodeRingGeo = new THREE.RingGeometry(0.12, 0.16, 24);
+    nodeRingGeo.rotateX(-Math.PI / 2);
+    const hitGeo = new THREE.SphereGeometry(0.24, 12, 12);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+    ecuNodes.forEach(node => {
+      const nodeGroup = new THREE.Group();
+      nodeGroup.position.set(node.pos[0], node.pos[1], node.pos[2]);
+      carBodyGroup.add(nodeGroup);
+
+      const sphereMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+      const sphere = new THREE.Mesh(nodeBeaconGeo, sphereMat);
+      nodeGroup.add(sphere);
+
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(nodeRingGeo, ringMat);
+      nodeGroup.add(ring);
+
+      // Invisible hit mesh for responsive, effortless hover raycasting
+      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      hitMesh.userData = { nodeId: node.id };
+      nodeGroup.add(hitMesh);
+      sensorHitMeshes.push(hitMesh);
+
+      nodeObjects[node.id] = { group: nodeGroup, sphere, ring, sphereMat, ringMat, hitMesh, def: node };
+    });
+
+    // --- Central Gateway & PEP Policy Enforcement Node ---
+    const centralGatewayGroup = new THREE.Group();
+    centralGatewayGroup.position.set(0, 0.60, 0.15);
+    carBodyGroup.add(centralGatewayGroup);
+
+    const gatewayBoxGeo = new THREE.BoxGeometry(0.24, 0.14, 0.24);
+    const gatewayMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, wireframe: true });
+    const gatewayMesh = new THREE.Mesh(gatewayBoxGeo, gatewayMat);
+    centralGatewayGroup.add(gatewayMesh);
+
+    const gatewayCoreGeo = new THREE.SphereGeometry(0.08, 12, 12);
+    const gatewayCoreMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    const gatewayCore = new THREE.Mesh(gatewayCoreGeo, gatewayCoreMat);
+    centralGatewayGroup.add(gatewayCore);
+
+    const gatewayRingGeo = new THREE.RingGeometry(0.22, 0.28, 24);
+    gatewayRingGeo.rotateX(-Math.PI / 2);
+    const gatewayRingMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
+    const gatewayRing = new THREE.Mesh(gatewayRingGeo, gatewayRingMat);
+    centralGatewayGroup.add(gatewayRing);
+
+    const gatewayHitMesh = new THREE.Mesh(hitGeo, hitMat);
+    gatewayHitMesh.userData = { nodeId: "CENTRAL_GATEWAY" };
+    centralGatewayGroup.add(gatewayHitMesh);
+    sensorHitMeshes.push(gatewayHitMesh);
+
+    nodeObjects["CENTRAL_GATEWAY"] = {
+      group: centralGatewayGroup,
+      sphere: gatewayMesh,
+      ring: gatewayRing,
+      sphereMat: gatewayMat,
+      ringMat: gatewayRingMat,
+      hitMesh: gatewayHitMesh,
+      def: { id: "CENTRAL_GATEWAY", label: "PEP & VSS Gateway", pos: [0, 0.60, 0.15] }
+    };
+
+    // --- 3D Microsegmentation Isolation Quarantine Cage ---
+    const isolationCageGroup = new THREE.Group();
+    isolationCageGroup.visible = false;
+    carBodyGroup.add(isolationCageGroup);
+
+    const cageGeo = new THREE.IcosahedronGeometry(0.38, 1);
+    const cageMat = new THREE.MeshBasicMaterial({
+      color: 0xff0055,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.95
+    });
+    const cageMesh = new THREE.Mesh(cageGeo, cageMat);
+    isolationCageGroup.add(cageMesh);
+
+    const cageInnerGeo = new THREE.SphereGeometry(0.28, 16, 16);
+    const cageInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xff0033,
+      transparent: true,
+      opacity: 0.30
+    });
+    const cageInnerMesh = new THREE.Mesh(cageInnerGeo, cageInnerMat);
+    isolationCageGroup.add(cageInnerMesh);
+
+    const cageRing1Geo = new THREE.RingGeometry(0.38, 0.44, 32);
+    cageRing1Geo.rotateX(-Math.PI / 2);
+    const cageRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff0055,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85
+    });
+    const cageRing1 = new THREE.Mesh(cageRing1Geo, cageRingMat);
+    isolationCageGroup.add(cageRing1);
+
+    const cageRing2Geo = new THREE.RingGeometry(0.38, 0.44, 32);
+    cageRing2Geo.rotateZ(Math.PI / 3);
+    const cageRing2 = new THREE.Mesh(cageRing2Geo, cageRingMat);
+    isolationCageGroup.add(cageRing2);
+
+    // CAN Bus Spine Wire
+    const canSpinePoints = [
+      new THREE.Vector3(0, 0.45, 2.2),
+      new THREE.Vector3(0, 0.4, 1.4),
+      new THREE.Vector3(0, 0.4, 0.0),
+      new THREE.Vector3(0, 0.4, -1.4),
+      new THREE.Vector3(0, 0.4, -2.1)
+    ];
+    const canSpineGeo = new THREE.BufferGeometry().setFromPoints(canSpinePoints);
+    const canSpineMat = new THREE.LineBasicMaterial({ color: 0x00f0ff, linewidth: 2 });
+    const canSpineLine = new THREE.Line(canSpineGeo, canSpineMat);
+    carBodyGroup.add(canSpineLine);
+
+    // 3D Cross-Verification Dynamic Laser Line Segments
+    const verifLaserGeo = new THREE.BufferGeometry();
+    const verifLaserMat = new THREE.LineBasicMaterial({
+      color: 0xffb703,
+      linewidth: 2.5,
+      transparent: true,
+      opacity: 0.85
+    });
+    const verifLaserLines = new THREE.LineSegments(verifLaserGeo, verifLaserMat);
+    verifLaserLines.visible = false;
+    carBodyGroup.add(verifLaserLines);
+
+    // Virtual Sensor Synthesis Laser Lines (Verifiers -> Central Controller Gateway)
+    const synthLaserGeo = new THREE.BufferGeometry();
+    const synthLaserMat = new THREE.LineBasicMaterial({
+      color: 0x00ff88,
+      linewidth: 3.0,
+      transparent: true,
+      opacity: 0.95
+    });
+    const synthLaserLines = new THREE.LineSegments(synthLaserGeo, synthLaserMat);
+    synthLaserLines.visible = false;
+    carBodyGroup.add(synthLaserLines);
+
+    // Unprotected Cascading Laser Line (Part 2: Rogue Node -> Gateway)
+    const cascadeLaserGeo = new THREE.BufferGeometry();
+    const cascadeLaserMat = new THREE.LineDashedMaterial({
+      color: 0xff0055,
+      linewidth: 3.0,
+      dashSize: 0.12,
+      gapSize: 0.08,
+      transparent: true,
+      opacity: 0.95
+    });
+    const cascadeLaserLine = new THREE.Line(cascadeLaserGeo, cascadeLaserMat);
+    cascadeLaserLine.visible = false;
+    carBodyGroup.add(cascadeLaserLine);
+
+    // --- 7. UI BINDINGS & DYNAMIC SCRUBBER POPULATION ---
+    const speedKmhEl = document.getElementById("speed-kmh");
+    const speedMpsEl = document.getElementById("speed-mps");
+    const speedBarEl = document.getElementById("speed-bar");
+    const valAccelEl = document.getElementById("val-accel");
+    const valYawEl = document.getElementById("val-yaw");
+    const valSteerEl = document.getElementById("val-steer");
+    const valBrakeEl = document.getElementById("val-brake");
+    const actuatorBadgeEl = document.getElementById("actuator-badge");
+    const actuatorIconEl = document.getElementById("actuator-icon");
+    const actuatorTextEl = document.getElementById("actuator-text");
+    const revokedContainerEl = document.getElementById("revoked-container");
+    const revokedCountEl = document.getElementById("revoked-count");
+    const attackBannerEl = document.getElementById("attack-banner");
+    const attackDetailsEl = document.getElementById("attack-details");
+    const timeDisplayEl = document.getElementById("time-display");
+    const timelineProgressEl = document.getElementById("timeline-progress");
+    const scrubberHandleEl = document.getElementById("scrubber-handle");
+    const timelineWrapEl = document.getElementById("timeline-wrap");
+    const timelineBgEl = document.getElementById("timeline-bg");
+    const btnPlay = document.getElementById("btn-play");
+    const verifiersContainerEl = document.getElementById("verifiers-list-container");
+    const verificationProofEl = document.getElementById("verification-proof-text");
+    const attackTargetAnomalyEl = document.getElementById("attack-target-anomaly");
+    const atkQuarantineStatusEl = document.getElementById("attack-quarantine-status");
+
+    // Raycasting & Hover System for 3D Sensor Nodes
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2(-9999, -9999);
+    let tooltipMouseX = 0;
+    let tooltipMouseY = 0;
+    let hoveredNodeId = null;
+
+    window.addEventListener("mousemove", (e) => {
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      tooltipMouseX = e.clientX;
+      tooltipMouseY = e.clientY;
+    });
+
+    function formatTime(s) {
+      const mins = Math.floor(s / 60);
+      const secs = (s % 60).toFixed(1);
+      return `${String(mins).padStart(2, '0')}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
+    // Dynamic Attack Zones detection from actual telemetry with consolidation
+    const rawAttackFrames = [];
+    telemetry.forEach(f => {
+      if (f.attacks && f.attacks.length > 0) {
+        rawAttackFrames.push({ t: f.t, node: f.attacks[0].node_id, atk: f.attacks[0].attack });
+      }
+    });
+
+    const detectedAttackIntervals = [];
+    if (rawAttackFrames.length > 0) {
+      let curBlock = { start: rawAttackFrames[0].t, end: rawAttackFrames[0].t, node: rawAttackFrames[0].node, atk: rawAttackFrames[0].atk };
+      for (let i = 1; i < rawAttackFrames.length; i++) {
+        const item = rawAttackFrames[i];
+        if (item.t - curBlock.end <= 2.5 && item.node === curBlock.node) {
+          curBlock.end = item.t;
+        } else {
+          detectedAttackIntervals.push(curBlock);
+          curBlock = { start: item.t, end: item.t, node: item.node, atk: item.atk };
+        }
+      }
+      detectedAttackIntervals.push(curBlock);
+    }
+
+    // Render exact red attack markers on the scrubber
+    detectedAttackIntervals.forEach(ai => {
+      const marker = document.createElement("div");
+      marker.className = "attack-marker-zone";
+      const leftPct = (ai.start / DURATION) * 100;
+      const widthPct = Math.max(1.0, ((ai.end - ai.start) / DURATION) * 100);
+      marker.style.left = `${leftPct}%`;
+      marker.style.width = `${widthPct}%`;
+      marker.style.cursor = "pointer";
+      marker.title = `Attack: ${ai.node} (${ai.start}s - ${ai.end}s) - Click to inspect!`;
+      marker.onclick = (e) => {
+        e.stopPropagation();
+        initAudio();
+        const idx = telemetry.findIndex(f => f.t >= ai.start);
+        if (idx !== -1) {
+          currentIndex = idx;
+          applyFrame(telemetry[currentIndex], 0.05, true);
+          updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+        }
+      };
+      timelineBgEl.appendChild(marker);
+    });
+
+    console.log("Detected Real Attack Intervals:", detectedAttackIntervals);
+
+    // --- 8. TELEMETRY FRAME APPLICATION & VISUAL EFFECTS ---
+    let cameraShake = 0.0;
+    let lastActuatorState = "NORMAL";
+
+    function applyFrame(frame, dt, instant = false) {
+      if (!frame) return;
+
+      const sec = frame.section || (frame.t < (DURATION / 3.0) ? 1 : (frame.t < (2.0 * DURATION / 3.0) ? 2 : 3));
+
+      // 1. Speeds & Instruments
+      speedKmhEl.textContent = frame.speed_kmh.toFixed(1);
+      speedMpsEl.textContent = `${frame.speed.toFixed(1)} m/s`;
+      const speedPct = Math.min(100, (frame.speed / 16.0) * 100);
+      speedBarEl.style.width = `${speedPct}%`;
+
+      valAccelEl.textContent = `${frame.accel_x > 0 ? '+' : ''}${frame.accel_x.toFixed(2)} m/s²`;
+      valYawEl.textContent = `${frame.yaw_rate > 0 ? '+' : ''}${frame.yaw_rate.toFixed(2)} deg/s`;
+      valSteerEl.textContent = `${frame.steer_angle > 0 ? '+' : ''}${frame.steer_angle.toFixed(1)}°`;
+      valBrakeEl.textContent = `${frame.brake_press.toFixed(1)} bar`;
+
+      // 2. Physical Steering & Wheel Spin
+      // In automotive steering columns, handwheel sensor has 15:1 gear ratio to front road wheels (max rack lock +/-35 deg)
+      const clampedHandwheelDeg = THREE.MathUtils.clamp(frame.steer_angle, -500, 500);
+      const roadSteerDeg = THREE.MathUtils.clamp(clampedHandwheelDeg / 15.0, -35, 35);
+      const physicalSteerRad = (roadSteerDeg * Math.PI) / 180;
+
+      const rollDelta = (frame.speed * dt) / 0.35;
+      wheelMeshes.forEach(w => w.rotation.x += rollDelta);
+
+      // 3. Actuator State Transitions & Shield Forcefield
+      const isShield = frame.actuator === "RESILIENT_SHIELD";
+      const isEmergency = frame.actuator === "EMERGENCY_STOP";
+      const isPhantomBraking = frame.actuator === "PHANTOM_BRAKING";
+      const isRunaway = frame.actuator === "RUNAWAY_ACCEL";
+      const isCautious = frame.actuator === "CAUTIOUS";
+
+      if (isShield) {
+        shieldMesh.visible = true;
+        shieldMesh.rotation.y += 0.03;
+        shieldMat.opacity = 0.30 + Math.sin(frame.t * 10) * 0.15;
+      } else {
+        shieldMesh.visible = false;
+      }
+
+      if ((isEmergency || isPhantomBraking) && lastActuatorState !== frame.actuator) {
+        cameraShake = 0.70;
+        playTireScreech();
+        playAlarmPing();
+      } else if (isRunaway && lastActuatorState !== "RUNAWAY_ACCEL") {
+        cameraShake = 0.85;
+        playAlarmPing();
+      } else if (isShield && lastActuatorState !== "RESILIENT_SHIELD") {
+        playAlarmPing();
+      }
+      lastActuatorState = frame.actuator;
+
+      // 3b. IIT ROORKEE THOMASON CIRCLE & 2-LANE LATERAL DYNAMICS
+      // Base travel lane is left lane at x = +2.1m (oncoming lane at x = -2.1m, yellow divider at x = 0.0m)
+      const currentDist = (frame && frame.dist !== undefined) ? frame.dist : roadOffset;
+      const roundZ = 120 - ((currentDist % 240));
+      const relZ = -roundZ; // Ego car is at z = 0
+      const roundSpan = 38.0; // Extended transition envelope (76m total) for silky C2 curvature
+      const inRoundabout = Math.abs(relZ) < roundSpan;
+
+      // Update Campus Navigation Banner
+      const campusLocEl = document.getElementById("campus-location-text");
+      const campusManeuverEl = document.getElementById("campus-maneuver-badge");
+      if (campusLocEl && campusManeuverEl) {
+        if (Math.abs(relZ) < 22.0) {
+          campusLocEl.textContent = "THOMASON MONUMENT CIRCLE (IIT ROORKEE)";
+          campusManeuverEl.textContent = "CIRCULAR TURN (CLOCKWISE)";
+          campusManeuverEl.style.color = "#ffb703";
+          campusManeuverEl.style.borderColor = "rgba(255, 183, 3, 0.5)";
+        } else if (relZ < -22.0 && relZ > -60.0) {
+          campusLocEl.textContent = "APPROACHING: THOMASON CIRCLE (YIELD AHEAD)";
+          campusManeuverEl.textContent = "PREPARE TO TURN";
+          campusManeuverEl.style.color = "#00f0ff";
+          campusManeuverEl.style.borderColor = "rgba(0, 240, 255, 0.4)";
+        } else {
+          campusLocEl.textContent = "IIT ROORKEE CAMPUS — 2-LANE ARTERY";
+          campusManeuverEl.textContent = "CRUISE";
+          campusManeuverEl.style.color = "var(--accent-cyan)";
+          campusManeuverEl.style.borderColor = "rgba(0, 240, 255, 0.3)";
+        }
+      }
+
+      // Silky C2 continuous kinematic roundabout curve (compact-support bump P(s) = (1 - s^2)^3)
+      // Guarantees zero lateral displacement, zero yaw rate, and zero steering jerk at entry/exit
+      let roundCurveX = 0.0;
+      let roundYaw = 0.0;
+      let roundSteerRad = 0.0;
+
+      if (inRoundabout) {
+        const s = relZ / roundSpan; // Normalized coordinate s in [-1, 1]
+        const s2 = s * s;
+        const poly = (1.0 - s2) ** 3; // Peak 1.0 at center, strictly 0 at boundaries
+        roundCurveX = 6.2 * poly; // Smooth lateral flare to x = +8.3m (safe 1.95m clearance from central island curb)
+        
+        // Analytical derivative dx/dz = (A / L) * d(poly)/ds
+        const dPolyDs = -6.0 * s * ((1.0 - s2) ** 2);
+        const dxDz = (6.2 / roundSpan) * dPolyDs;
+        roundYaw = Math.atan(dxDz);
+        roundSteerRad = roundYaw * 1.15; // Smooth proportional front-wheel steering angle
+      }
+
+      let targetLatX = 2.1 + roundCurveX;
+      let targetYaw = roundYaw;
+      let finalWheelSteer = roundSteerRad;
+
+      if (sec === 2 && frame.actuator === 'PROGRESSIVE_LANE_DRIFT') {
+        // Unprotected CAV: power steering blindly follows drifting sensor!
+        // Progressively pulls vehicle towards road shoulder over time
+        const driftOffset = (frame.lat_offset !== undefined && Math.abs(frame.lat_offset) > 0.02)
+          ? frame.lat_offset
+          : 1.4;
+        targetLatX = 2.1 + roundCurveX + driftOffset;
+        targetYaw = roundYaw + THREE.MathUtils.clamp(driftOffset * 0.05, -0.12, 0.12);
+        finalWheelSteer = roundSteerRad + THREE.MathUtils.clamp(driftOffset * 0.08, -0.18, 0.18);
+      } else if (sec === 2 && frame.actuator === 'LATERAL_SWERVE') {
+        // Today's Legacy System: Unprotected CAV accepts spoofed steering!
+        const swerveOffset = Math.sin(frame.t * 3.5) * 2.2;
+        targetLatX = 2.1 + roundCurveX + swerveOffset;
+        targetYaw = roundYaw + Math.cos(frame.t * 3.5) * 0.25;
+        finalWheelSteer = physicalSteerRad; // Wheels jerk erratically matching spoofed signal
+      } else if (sec === 2 && frame.actuator === 'RUNAWAY_ACCEL') {
+        // Runaway throttle: surges into roundabout at high velocity without decelerating!
+        targetLatX = 2.1 + roundCurveX + Math.sin(frame.t * 6.0) * 0.6;
+        targetYaw = roundYaw;
+        finalWheelSteer = roundSteerRad;
+      } else if (sec === 2 && (frame.lat_offset !== undefined && Math.abs(frame.lat_offset) > 0.05)) {
+        targetLatX = 2.1 + roundCurveX + frame.lat_offset;
+        targetYaw = roundYaw;
+        finalWheelSteer = roundSteerRad;
+      } else if (sec === 3) {
+        // ZTA Fail-Operational Shield: isolates compromised steering/throttle ECU, enforces rock-solid nominal path!
+        targetLatX = 2.1 + roundCurveX;
+        targetYaw = roundYaw;
+        finalWheelSteer = roundSteerRad;
+      }
+
+      if (instant) {
+        carRoot.position.x = targetLatX;
+        carRoot.rotation.y = targetYaw;
+      } else {
+        carRoot.position.x = THREE.MathUtils.lerp(carRoot.position.x, targetLatX, 0.20);
+        carRoot.rotation.y = THREE.MathUtils.lerp(carRoot.rotation.y, targetYaw, 0.20);
+      }
+      wheelSteerPivots.forEach(p => p.rotation.y = THREE.MathUtils.lerp(p.rotation.y, finalWheelSteer, 0.25));
+
+      // 3c. UPDATE SURROUNDING TRAFFIC CARS DYNAMICS & NEAR-MISS REACTIONS
+      const nearby = frame.nearby_vehicles || [];
+      trafficCars.forEach((tc, idx) => {
+        if (idx < nearby.length) {
+          const nv = nearby[idx];
+          tc.visible = true;
+
+          // Direct physically accurate lane position with roundabout clearance
+          let targetTcX = nv.rel_x;
+          let targetTcYaw = 0;
+          if (nv.lane === "ONCOMING") {
+            targetTcYaw = Math.PI; // Face toward ego car in legal oncoming lane (-2.1m)
+          } else if (nv.lane === "CROSS") {
+            targetTcYaw = -Math.PI / 2; // Face sideways across East-West boulevard
+          } else {
+            targetTcYaw = 0; // Face forward in our lane (+2.1m)
+          }
+
+          // Roundabout curve negotiation for surrounding traffic
+          const tcRelZ = tc.position.z - roundZ;
+          if (Math.abs(tcRelZ) < 38.0 && nv.lane !== "CROSS") {
+            const sTc = tcRelZ / 38.0;
+            const sTc2 = sTc * sTc;
+            const polyTc = (1.0 - sTc2) ** 3;
+            const dPolyTc = (-6.0 * sTc * ((1.0 - sTc2) ** 2)) / 38.0;
+            if (nv.lane === "ONCOMING") {
+              // Oncoming car in legal right lane (-2.1m) curves out around island (-8.3m)
+              targetTcX = -2.1 - (6.2 * polyTc);
+              targetTcYaw = Math.PI - Math.atan(6.2 * dPolyTc);
+            } else {
+              // Vehicles in our lane (+2.1m) curve out around island (+8.3m)
+              targetTcX = 2.1 + (6.2 * polyTc);
+              targetTcYaw = Math.atan(6.2 * dPolyTc);
+            }
+          }
+
+          if (instant) {
+            tc.position.x = targetTcX;
+            tc.position.z = THREE.MathUtils.clamp(nv.rel_z, -100, 120);
+            tc.rotation.y = targetTcYaw;
+          } else {
+            tc.position.x = THREE.MathUtils.lerp(tc.position.x, targetTcX, 0.22);
+            tc.position.z = THREE.MathUtils.lerp(tc.position.z, THREE.MathUtils.clamp(nv.rel_z, -100, 120), 0.22);
+            tc.rotation.y = THREE.MathUtils.lerp(tc.rotation.y, targetTcYaw, 0.22);
+          }
+
+          // Dynamic Wheel Spin matching relative road travel
+          const u = tc.userData;
+          if (u && u.wheels) {
+            const spinDelta = (nv.speed * dt) / 0.32;
+            u.wheels.forEach(w => w.rotation.x += spinDelta);
+          }
+
+          // Dynamic Brake Lights (Fiery red when braking or near miss evasive action)
+          if (u && u.tailMat) {
+            if (nv.braking) {
+              u.tailMat.emissive.setHex(0xff0000);
+              u.tailMat.emissiveIntensity = 4.0;
+            } else {
+              u.tailMat.emissive.setHex(0x770000);
+              u.tailMat.emissiveIntensity = 0.8;
+            }
+          }
+
+          // Update 3D HUD Billboard Sprite Tag
+          if (u && u.labelCtx && u.lastStatus !== (nv.status || "")) {
+            u.lastStatus = nv.status || "";
+            const ctx = u.labelCtx;
+            ctx.clearRect(0, 0, 256, 64);
+
+            // Badge Background
+            ctx.fillStyle = nv.braking ? "rgba(230, 20, 50, 0.88)" : "rgba(8, 16, 28, 0.82)";
+            ctx.strokeStyle = nv.braking ? "#ff0055" : "#00f0ff";
+            ctx.lineWidth = 2;
+            if (ctx.roundRect) {
+              ctx.roundRect(4, 4, 248, 56, 10);
+            } else {
+              ctx.rect(4, 4, 248, 56);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            // Vehicle Title
+            ctx.font = "bold 20px -apple-system, sans-serif";
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "center";
+            ctx.fillText(u.config.name, 128, 27);
+
+            // Dynamic Action / Speed status
+            ctx.font = "bold 15px -apple-system, sans-serif";
+            ctx.fillStyle = nv.braking ? "#ffff00" : "#00f0ff";
+            ctx.fillText(nv.status || `${(nv.speed * 3.6).toFixed(0)} km/h`, 128, 48);
+
+            u.labelTexture.needsUpdate = true;
+          }
+        } else {
+          tc.visible = false;
+        }
+      });
+
+      // 4. CHASSIS PITCH & SUSPENSION DYNAMICS (Newtonian Weight Transfer)
+      // Positive X rotation dives the front nose down (+Z) and raises the rear (-Z)
+      // Negative X rotation squats the rear down (-Z) and lifts the front hood (+Z)
+      let targetPitch = 0.0;
+      if (isEmergency || isPhantomBraking) {
+        // Severe deceleration pitch: front nose dives down (+0.14 rad), rear lifts
+        targetPitch = 0.14 + Math.sin(frame.t * 15) * 0.012;
+      } else if (isRunaway) {
+        // Runaway throttle surge: rear axle squats down (-0.09 rad), front lifts up
+        targetPitch = -0.09 + Math.sin(frame.t * 22) * 0.012;
+      } else {
+        // Nominal dynamic inertia: braking deceleration (accel_x < 0) yields positive pitch (nose dive)
+        targetPitch = THREE.MathUtils.clamp(-frame.accel_x * 0.025, -0.08, 0.14);
+      }
+      const targetRoll = THREE.MathUtils.clamp(-frame.yaw_rate * 0.008, -0.05, 0.05);
+
+      carBodyGroup.rotation.x = THREE.MathUtils.lerp(carBodyGroup.rotation.x, targetPitch, 0.25);
+      carBodyGroup.rotation.z = THREE.MathUtils.lerp(carBodyGroup.rotation.z, targetRoll, 0.25);
+
+      // 5. BODY COLOR & EMERGENCY HARDWARE
+      if (isEmergency || isPhantomBraking) {
+        bodyPaintMat.color.setHex(0x550a14); // Hazard Red
+        sirenLight.intensity = Math.sin(frame.t * 20) > 0 ? 3.0 : 0.0;
+        sirenGroup.rotation.y += 0.2;
+      } else if (isRunaway) {
+        bodyPaintMat.color.setHex(0x500540); // Dangerous Runaway Magenta/Purple
+        sirenLight.intensity = Math.sin(frame.t * 30) > 0 ? 3.5 : 0.0;
+        sirenGroup.rotation.y += 0.4;
+      } else if (isShield) {
+        bodyPaintMat.color.setHex(0x0e3846); // Cyber Shield Teal
+        sirenLight.intensity = 0.0;
+      } else if (isCautious) {
+        bodyPaintMat.color.setHex(0x442c05);
+        sirenLight.intensity = 0.0;
+      } else {
+        bodyPaintMat.color.setHex(0x16243b); // Normal Cyber Blue
+        sirenLight.intensity = 0.0;
+      }
+
+      // 6. TIRE SKID MARKS & SMOKE PARTICLES
+      if (isEmergency || isPhantomBraking || frame.brake_press > 10.0) {
+        skidMarks.forEach(sm => sm.material.opacity = Math.min(0.85, sm.material.opacity + 0.15));
+        emitTireSmoke();
+        if (isEmergency || isPhantomBraking) playTireScreech();
+      } else if (isRunaway) {
+        // High speed wheel spin burn
+        emitTireSmoke();
+      } else {
+        skidMarks.forEach(sm => sm.material.opacity = Math.max(0.0, sm.material.opacity - 0.05));
+      }
+
+      // 7. GLOWING BRAKE DISCS & TAILLIGHTS
+      const isHardBraking = frame.brake_press > 5.0 || isEmergency || isPhantomBraking;
+      brakeDiscs.forEach(b => {
+        if (isHardBraking) {
+          b.emissive.setHex(0xff2200);
+          b.emissiveIntensity = THREE.MathUtils.clamp(frame.brake_press / 15.0 + ((isEmergency || isPhantomBraking) ? 1.5 : 0.0), 0.5, 2.5);
+        } else {
+          b.emissive.setHex(0x000000);
+          b.emissiveIntensity = 0.0;
+        }
+      });
+
+      if (isHardBraking) {
+        taillightMat.emissive.setHex(0xff0000);
+        taillightMat.emissiveIntensity = 3.5;
+        brakeGlowLight.intensity = 2.5;
+      } else {
+        taillightMat.emissive.setHex(0x880000);
+        taillightMat.emissiveIntensity = 0.8;
+        brakeGlowLight.intensity = 0.5;
+      }
+
+      // 8. CORNER HAZARD BLINKERS
+      const hazardBlink = (isEmergency || isPhantomBraking || isRunaway || isCautious) && (Math.sin(frame.t * 15) > 0);
+      hazardLights.forEach(hl => hl.visible = hazardBlink);
+
+      // 9. ACTUATOR BADGE & REVOKED NODES
+      actuatorBadgeEl.className = "actuator-badge " + (
+        isRunaway ? "actuator-emergency" :
+        (isEmergency || isPhantomBraking) ? "actuator-emergency" : 
+        isShield ? "actuator-shield" :
+        isCautious ? "actuator-cautious" : "actuator-normal"
+      );
+      actuatorIconEl.textContent = isRunaway ? "⚡🚀" : isPhantomBraking ? "💥" : isEmergency ? "🚨" : isShield ? "🛡️⚡" : (frame.actuator === 'PROGRESSIVE_LANE_DRIFT' || frame.actuator === 'PROGRESSIVE_SPEED_DRIFT') ? "⚠️↪️" : isCautious ? "⚠️" : "🛡️";
+      actuatorTextEl.textContent = isRunaway ? "ACTUATOR: RUNAWAY ACCELERATION (100% THROTTLE)" :
+        isPhantomBraking ? "ACTUATOR: PHANTOM BRAKING" :
+        isShield ? "ZTA SHIELD: FAIL-OPERATIONAL" :
+        frame.actuator === 'PROGRESSIVE_LANE_DRIFT' ? "ACTUATOR: PROGRESSIVE LANE DRIFT (OFF-CENTER)" :
+        frame.actuator === 'PROGRESSIVE_SPEED_DRIFT' ? "ACTUATOR: PROGRESSIVE CREEPING SPEED" :
+        `ACTUATOR: ${frame.actuator}`;
+
+      // Dynamic Revocation Ledger
+      const synthMap = {
+        'SPEED_VEH': 'WHEEL_SPD_AVG + GPS_VEL',
+        'IMU_ACCEL_X': 'WHEEL_ACCEL_DERIV',
+        'IMU_YAW_RATE': 'DIFF_WHEEL_SPEED',
+        'STEER_ANGLE': 'YAW_RATE_KINEMATIC',
+        'BRAKE_PRESS': 'DECEL_DERIVATIVE',
+        'RADAR_FWD': 'LIDAR_FWD_CORRELATION',
+        'LIDAR_FWD': 'RADAR_FWD_CORRELATION',
+        'GPS_LAT': 'DEAD_RECKONING_IMU',
+        'WHEEL_SPD_FL': 'WHEEL_SPD_CONSENSUS'
+      };
+
+      if (sec === 2) {
+        revokedCountEl.textContent = "0 (UNPROTECTED)";
+        revokedContainerEl.innerHTML = `<span style="font-size: 11px; color: var(--accent-red); font-weight: 700;">⚠️ LEGACY SYSTEM: NO SENSORS REVOKED (Wire packets blindly trusted!)</span>`;
+      } else if (frame.revoked && frame.revoked.length > 0) {
+        revokedCountEl.textContent = frame.revoked.length;
+        let rows = `<table class="ledger-table"><thead><tr><th>Revoked Sensor</th><th>Status</th><th>Synthetic Substitute</th></tr></thead><tbody>`;
+        frame.revoked.forEach(node => {
+          const synth = synthMap[node] || 'KINEMATIC_OBSERVER';
+          rows += `<tr><td style="color:#ff4466; font-weight:bold;">⛔ ${node}</td><td><span class="badge-revoked">REVOKED</span></td><td><span class="badge-synth">${synth}</span></td></tr>`;
+        });
+        rows += `</tbody></table>`;
+        revokedContainerEl.innerHTML = rows;
+      } else {
+        revokedCountEl.textContent = "0";
+        revokedContainerEl.innerHTML = `<span style="font-size: 11px; color: var(--accent-green);">All 24 sensor nodes authorized & healthy</span>`;
+      }
+
+      // 10. SECTION UI & ATTACK TARGET HUD
+      document.querySelectorAll(".sec-btn").forEach((b, i) => {
+        b.classList.toggle("active", i + 1 === sec);
+      });
+
+      const secCard = document.getElementById("section-card");
+      const phaseBadge = document.getElementById("section-phase-badge");
+      const secTitle = document.getElementById("section-title-display");
+      const secDesc = document.getElementById("section-desc-display");
+      const atkTargetBox = document.getElementById("attack-target-box");
+      const atkSensorText = document.getElementById("attack-target-sensor");
+      const atkDefenseStatus = document.getElementById("attack-defense-status");
+
+      // 9. SECTION PHASE CARDS & DYNAMIC SENSOR ATTACK / VERIFIER AUDITING
+      let rogueId = null;
+      let rogueAtk = null;
+      if (frame.attacks && frame.attacks.length > 0) {
+        rogueAtk = frame.attacks[0];
+        rogueId = rogueAtk.node_id;
+      } else if (frame.attacked_sensor && sec >= 2) {
+        rogueId = frame.attacked_sensor;
+      } else if (frame.revoked && frame.revoked.length > 0) {
+        rogueId = frame.revoked[0];
+      }
+
+      const verifierIds = (rogueId && SENSOR_SPECS[rogueId]) ? SENSOR_SPECS[rogueId].verifiers : [];
+
+      if (sec === 1) {
+        if (secCard) secCard.style.borderLeftColor = "var(--accent-green)";
+        if (phaseBadge) { phaseBadge.textContent = "PART 1 / 3"; phaseBadge.style.color = "var(--accent-green)"; }
+        if (secTitle) secTitle.textContent = "PART 1: NORMAL BASELINE";
+        if (secDesc) secDesc.textContent = "Normal cruising at 50 km/h. Clean sensors, zero attacks, no cyber intervention needed.";
+        if (atkTargetBox) atkTargetBox.style.display = "none";
+      } else if (sec === 2) {
+        if (secCard) secCard.style.borderLeftColor = "var(--accent-red)";
+        if (phaseBadge) { phaseBadge.textContent = "PART 2 / 3"; phaseBadge.style.color = "var(--accent-red)"; }
+        if (secTitle) secTitle.textContent = "PART 2: TODAY'S CARS (CAN 2.0B / NO ZTA)";
+        if (secDesc) secDesc.textContent = "Today's legacy automotive systems implicitly trust internal bus traffic. Progressive drift and corrupted sensor signals directly deceive actuators!";
+        
+        if (rogueId) {
+          const spec = SENSOR_SPECS[rogueId] || { name: rogueId, short: rogueId, subsystem: "Vehicle Sensor", proof: "Redundant consensus" };
+          if (atkTargetBox) atkTargetBox.style.display = "block";
+          if (atkSensorText) {
+            atkSensorText.innerHTML = `${spec.name} <span style="font-size:10px; opacity:0.8; font-family:monospace;">[${rogueId}]</span>`;
+            atkSensorText.style.color = "#ff0055";
+          }
+          if (attackTargetAnomalyEl) {
+            if (rogueAtk) {
+              attackTargetAnomalyEl.textContent = `Attack: ${rogueAtk.attack.toUpperCase()} | Wire: ${rogueAtk.wire} vs True: ${rogueAtk.gt} (Error: Δ ${rogueAtk.diff})`;
+            } else {
+              attackTargetAnomalyEl.textContent = `Subsystem: ${spec.subsystem} | Unverified Wire Signal`;
+            }
+          }
+          if (verifiersContainerEl) {
+            verifiersContainerEl.innerHTML = verifierIds.map(vid => {
+              const vSpec = SENSOR_SPECS[vid] || { short: vid, unit: '' };
+              const vTele = frame.nodes ? frame.nodes[vid] : null;
+              let vVal = "";
+              if (vTele && typeof vTele.val === "number") {
+                vVal = `: ${vTele.val.toFixed(1)}${vSpec.unit ? ' ' + vSpec.unit : ''}`;
+              }
+              return `<span class="hud-verifier-pill">🛡️ ${vSpec.short || vid}${vVal}</span>`;
+            }).join(" ");
+          }
+          if (verificationProofEl) {
+            verificationProofEl.innerHTML = `<strong style="color:#ffb703;">Physical Audit Theorem:</strong> ${spec.proof}<br><span style="color:#ff88a3;">⚠️ Legacy System ignores consensus ➔ Actuator blindly follows corrupted signal!</span>`;
+          }
+          if (atkDefenseStatus) {
+            if (frame.actuator === 'RUNAWAY_ACCEL' || rogueId === 'THROTTLE_POS' || (rogueAtk && rogueAtk.attack === 'runaway_throttle')) {
+              atkDefenseStatus.textContent = "💥 SUDDEN ACCELERATION: 100% WIDE OPEN THROTTLE ➔ SURGING DANGEROUSLY!";
+              atkDefenseStatus.style.color = "#ff00d4";
+            } else if (frame.actuator === 'PROGRESSIVE_LANE_DRIFT' || (rogueAtk && rogueAtk.attack === 'drift' && ['STEER_ANGLE', 'IMU_YAW_RATE'].includes(rogueId))) {
+              atkDefenseStatus.textContent = "⚠️ UNPROTECTED STEERING DRIFT: SENSOR CREEPING OVER TIME ➔ VEHICLE DRIFTING OFF-ROAD!";
+              atkDefenseStatus.style.color = "#ffb703";
+            } else if (frame.actuator === 'PROGRESSIVE_SPEED_DRIFT' || (rogueAtk && rogueAtk.attack === 'drift' && ['RADAR_FWD', 'SPEED_VEH'].includes(rogueId))) {
+              atkDefenseStatus.textContent = "⚠️ UNPROTECTED SPEED/RADAR DRIFT: SENSOR CREEPING OVER TIME ➔ GRADUAL SLOWDOWN!";
+              atkDefenseStatus.style.color = "#ff9900";
+            } else if (frame.actuator === 'LATERAL_SWERVE' || ['STEER_ANGLE', 'IMU_YAW_RATE'].includes(rogueId)) {
+              atkDefenseStatus.textContent = "💥 TODAY'S SYSTEM: NO ZERO TRUST ➔ SPOOFED STEERING INGESTED ➔ VIOLENT LATERAL SWERVE!";
+              atkDefenseStatus.style.color = "#ff8800";
+            } else {
+              atkDefenseStatus.textContent = "💥 TODAY'S SYSTEM: NO ZERO TRUST ➔ SPOOFED SIGNAL INGESTED ➔ SEVERE PHANTOM BRAKING!";
+              atkDefenseStatus.style.color = "#ff4444";
+            }
+          }
+          if (atkQuarantineStatusEl) {
+            atkQuarantineStatusEl.innerHTML = `
+              <div style="margin-top: 8px; padding: 7px 9px; background: rgba(255, 0, 85, 0.12); border: 1px solid rgba(255, 0, 85, 0.45); border-radius: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #ff0055; display: flex; align-items: center; gap: 4px;">
+                  <span>⛔ ISOLATION: NONE (Legacy CAN 2.0B Broadcast)</span>
+                </div>
+                <div style="font-size: 9.5px; color: #ffd6e0; margin-top: 3px; line-height: 1.35;">
+                  <strong>Blast Radius: UNCONTAINED.</strong> In today's cars without ZTA, the spoofed packet broadcasts freely across the CAN bus. The central powertrain controller ingests the false value, cascading directly into physical actuation loss!
+                </div>
+                <button onclick="jumpToAttackSection(3)" style="margin-top: 7px; width: 100%; padding: 6px 8px; background: rgba(0, 240, 255, 0.22); border: 1.5px solid #00f0ff; color: #00f0ff; border-radius: 4px; font-size: 10px; font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px;">
+                  👉 Click to Jump to Part 3 (See ZTA Quarantine & Recovery)
+                </button>
+              </div>
+            `;
+          }
+        } else {
+          if (atkTargetBox) atkTargetBox.style.display = "none";
+        }
+      } else { // sec === 3
+        if (secCard) secCard.style.borderLeftColor = "var(--accent-cyan)";
+        if (phaseBadge) { phaseBadge.textContent = "PART 3 / 3"; phaseBadge.style.color = "var(--accent-cyan)"; }
+        if (secTitle) secTitle.textContent = "PART 3: ZTA RESILIENT DEFENSE";
+        if (secDesc) secDesc.textContent = "Randomized attacks actively neutralized in <0.2ms. Virtual Sensor Synthesizer maintains steady cruise at 50 km/h!";
+        
+        if (rogueId) {
+          const spec = SENSOR_SPECS[rogueId] || { name: rogueId, short: rogueId, subsystem: "Vehicle Sensor", proof: "Redundant consensus" };
+          if (atkTargetBox) atkTargetBox.style.display = "block";
+          if (atkSensorText) {
+            atkSensorText.innerHTML = `${spec.name} <span style="font-size:10px; opacity:0.8; font-family:monospace;">[${rogueId}]</span>`;
+            atkSensorText.style.color = "#00f0ff";
+          }
+          if (attackTargetAnomalyEl) {
+            if (rogueAtk) {
+              attackTargetAnomalyEl.textContent = `Attack: ${rogueAtk.attack.toUpperCase()} | Wire: ${rogueAtk.wire} vs True: ${rogueAtk.gt} (Error: Δ ${rogueAtk.diff})`;
+            } else {
+              attackTargetAnomalyEl.textContent = `Subsystem: ${spec.subsystem} | Fraudulent Sensor Data Neutralized`;
+            }
+          }
+          if (verifiersContainerEl) {
+            verifiersContainerEl.innerHTML = verifierIds.map(vid => {
+              const vSpec = SENSOR_SPECS[vid] || { short: vid, unit: '' };
+              const vTele = frame.nodes ? frame.nodes[vid] : null;
+              let vVal = "";
+              if (vTele && typeof vTele.val === "number") {
+                vVal = `: ${vTele.val.toFixed(1)}${vSpec.unit ? ' ' + vSpec.unit : ''}`;
+              }
+              return `<span class="hud-verifier-pill">🛡️ ${vSpec.short || vid}${vVal}</span>`;
+            }).join(" ");
+          }
+          if (verificationProofEl) {
+            verificationProofEl.innerHTML = `<strong style="color:#ffb703;">Zero Trust Consensus Proof:</strong> ${spec.proof}<br><span style="color:#00ff88;">✔️ ZTA cross-verified against these sensors in 0.098ms, isolated rogue node, & synthesized safe physical values!</span>`;
+          }
+          if (atkDefenseStatus) {
+            atkDefenseStatus.textContent = "🛡️ ZTA: REVOKED (TRUST " + ((rogueAtk && rogueAtk.trust !== undefined) ? rogueAtk.trust : "0.10") + ") ➔ VIRTUAL SYNTHESIS ENGAGED";
+            atkDefenseStatus.style.color = "#00ff88";
+          }
+          if (atkQuarantineStatusEl) {
+            atkQuarantineStatusEl.innerHTML = `
+              <div style="margin-top: 8px; padding: 7px 9px; background: rgba(0, 255, 136, 0.10); border: 1.5px solid rgba(0, 255, 136, 0.45); border-radius: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #00ff88; display: flex; align-items: center; gap: 4px;">
+                  <span>🛡️ ISOLATION: ACTIVE (Microsegmentation Quarantine Cage)</span>
+                </div>
+                <div style="font-size: 9.5px; color: #d0ffe8; margin-top: 3px; line-height: 1.35;">
+                  <strong>PEP Action (<0.1ms):</strong> Compromised CAN frames dropped at the physical bus interface. Blast radius strictly limited to <strong>0 nodes</strong> (cannot jump or cascade to adjacent ECUs).
+                </div>
+                <div style="font-size: 9.5px; color: #8bc34a; margin-top: 4px; line-height: 1.35; border-top: 1px dashed rgba(0,255,136,0.25); padding-top: 4px;">
+                  <strong>Fail-Operational Recovery:</strong> Virtual Sensor Synthesizer calculates true nominal physical state using kinematic consensus from verifying sensors and feeds clean estimate to powertrain!
+                </div>
+                <button onclick="jumpToAttackSection(2)" style="margin-top: 7px; width: 100%; padding: 5px 8px; background: rgba(255, 0, 85, 0.15); border: 1px solid #ff0055; color: #ff88a3; border-radius: 4px; font-size: 10px; font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 0.5px;">
+                  ⚠️ Click to Compare with Part 2 (See Unprotected Runaway/Crash)
+                </button>
+              </div>
+            `;
+          }
+        } else {
+          if (atkTargetBox) atkTargetBox.style.display = "none";
+        }
+      }
+
+      // 10. ATTACK ALERT BANNER WITH SENSOR IDENTIFICATION
+      if (frame.attacks && frame.attacks.length > 0) {
+        const atk = frame.attacks[0];
+        const atkSpec = SENSOR_SPECS[atk.node_id] || { name: atk.node_id, short: atk.node_id, unit: '' };
+        attackBannerEl.style.display = "flex";
+        if (isShield) {
+          attackBannerEl.style.background = "rgba(0, 150, 190, 0.95)";
+          attackBannerEl.style.borderColor = "#00f0ff";
+          attackBannerEl.innerHTML = `
+            <div class="attack-banner-title">🛡️ FAIL-OPERATIONAL RESILIENCE: ${atkSpec.short.toUpperCase()} ATTACK MASKED</div>
+            <div class="attack-banner-details">
+              Wire: ${atk.node_id} [${atk.wire} BLOCKED ⛔] ➔ Virtual Synthetic: [${frame.accel_x > 0 ? '+' : ''}${frame.accel_x.toFixed(2)} SUBSTITUTED ✔️] | Disturbance: 0.0% (Stable 50 km/h)
+            </div>
+          `;
+        } else {
+          attackBannerEl.style.background = "rgba(255, 0, 85, 0.95)";
+          attackBannerEl.style.borderColor = "#ffffff";
+          attackBannerEl.innerHTML = `
+            <div class="attack-banner-title">🚨 MALICIOUS INJECTION: ${atkSpec.name.toUpperCase()}</div>
+            <div class="attack-banner-details">
+              ${atk.node_id} (${atk.attack.toUpperCase()}): Wire = ${atk.wire} vs Physical GT = ${atk.gt} (Δ ${atk.diff}) | Trust: ${atk.trust}
+            </div>
+          `;
+        }
+      } else {
+        attackBannerEl.style.display = "none";
+      }
+
+      // 11. 3D ECU SENSOR NODES GLITCH & CROSS-VERIFICATION LASER RAYS
+      const laserVertices = [];
+      const rogueObj = rogueId ? nodeObjects[rogueId] : null;
+      const isAttackActive = !!((frame.attacks && frame.attacks.length > 0) || (frame.revoked && frame.revoked.length > 0) || (rogueId && sec >= 2));
+
+      ecuNodes.forEach(node => {
+        const obj = nodeObjects[node.id];
+        if (!obj) return;
+
+        const isRevoked = frame.revoked && frame.revoked.includes(node.id);
+        const isAttacked = frame.attacks && frame.attacks.some(a => a.node_id === node.id);
+        const isRogue = (node.id === rogueId) || isAttacked || isRevoked;
+        const isVerifier = verifierIds.includes(node.id);
+
+        if (isAttackActive) {
+          // DURING ATTACK: Only show the sensor causing the issue and its verifying sensors. Hide all other sensors!
+          if (isRogue) {
+            obj.group.visible = true;
+            // Rogue sensor causing issue: High-energy pulsing RED
+            obj.sphereMat.color.setHex(0xff0055);
+            obj.ringMat.color.setHex(0xff0055);
+            const scale = 1.25 + Math.sin(frame.t * 25) * 0.55;
+            obj.ring.scale.set(scale, scale, scale);
+          } else if (isVerifier) {
+            obj.group.visible = true;
+            // Verifier sensor: Glowing protective AMBER / GOLD
+            obj.sphereMat.color.setHex(0xffb703);
+            obj.ringMat.color.setHex(0xffb703);
+            const vScale = 1.12 + Math.sin(frame.t * 15 + node.pos[0] * 3) * 0.35;
+            obj.ring.scale.set(vScale, vScale, vScale);
+
+            // Add 3D laser verification ray from verifier to rogue node
+            if (rogueObj) {
+              laserVertices.push(
+                node.pos[0], node.pos[1], node.pos[2],
+                rogueObj.def.pos[0], rogueObj.def.pos[1], rogueObj.def.pos[2]
+              );
+            }
+          } else {
+            // All other unaffected sensors are HIDDEN during an attack
+            obj.group.visible = false;
+          }
+        } else {
+          // NORMAL CONDITION: Show ALL 24 sensors in clean standard cyan
+          obj.group.visible = true;
+          obj.sphereMat.color.setHex(0x00f0ff);
+          obj.ringMat.color.setHex(0x00f0ff);
+          obj.ring.scale.set(1.0, 1.0, 1.0);
+        }
+      });
+
+      // Update 3D Cross-Verification Laser Beams (Verifier to Rogue Node)
+      if (laserVertices.length > 0) {
+        verifLaserGeo.setAttribute('position', new THREE.Float32BufferAttribute(laserVertices, 3));
+        verifLaserLines.visible = true;
+      } else {
+        verifLaserLines.visible = false;
+      }
+
+      // Dynamic 3D Microsegmentation Isolation Cage & Virtual Synthesis Lasers
+      if (isAttackActive && sec === 3) {
+        // PART 3 (ZTA ACTIVE): Rogue sensor is enclosed in an impenetrable Microsegmentation Cage!
+        if (rogueObj) {
+          isolationCageGroup.visible = true;
+          isolationCageGroup.position.set(rogueObj.def.pos[0], rogueObj.def.pos[1], rogueObj.def.pos[2]);
+        } else {
+          isolationCageGroup.visible = false;
+        }
+
+        // Virtual Sensor Synthesis Streams: Verifier consensus feeds clean substitute into Central Gateway
+        const synthVertices = [];
+        verifierIds.forEach(vid => {
+          const vo = nodeObjects[vid];
+          if (vo) {
+            synthVertices.push(
+              vo.def.pos[0], vo.def.pos[1], vo.def.pos[2],
+              0, 0.60, 0.15
+            );
+          }
+        });
+        if (synthVertices.length > 0) {
+          synthLaserGeo.setAttribute('position', new THREE.Float32BufferAttribute(synthVertices, 3));
+          synthLaserLines.visible = true;
+        } else {
+          synthLaserLines.visible = false;
+        }
+
+        cascadeLaserLine.visible = false;
+        gatewayMat.color.setHex(0x00ff88);
+        gatewayCoreMat.color.setHex(0x00ff88);
+        gatewayRingMat.color.setHex(0x00ff88);
+      } else if (isAttackActive && sec === 2) {
+        // PART 2 (TODAY'S CARS / NO ZTA): NO ISOLATION CAGE! Corrupted data cascades to Gateway!
+        isolationCageGroup.visible = false;
+        synthLaserLines.visible = false;
+
+        if (rogueObj) {
+          const cascadePts = [
+            new THREE.Vector3(rogueObj.def.pos[0], rogueObj.def.pos[1], rogueObj.def.pos[2]),
+            new THREE.Vector3(0, 0.60, 0.15)
+          ];
+          cascadeLaserGeo.setFromPoints(cascadePts);
+          cascadeLaserLine.computeLineDistances();
+          cascadeLaserLine.visible = true;
+        } else {
+          cascadeLaserLine.visible = false;
+        }
+
+        gatewayMat.color.setHex(0xff0055);
+        gatewayCoreMat.color.setHex(0xff0055);
+        gatewayRingMat.color.setHex(0xff0055);
+      } else {
+        // Normal baseline
+        isolationCageGroup.visible = false;
+        synthLaserLines.visible = false;
+        cascadeLaserLine.visible = false;
+        gatewayMat.color.setHex(0x00f0ff);
+        gatewayCoreMat.color.setHex(0x00f0ff);
+        gatewayRingMat.color.setHex(0x00f0ff);
+      }
+
+      // Update 3D Projected Screen Pins
+      update3DLabels(rogueId, verifierIds, hoveredNodeId, sec, isAttackActive);
+
+      // 12. TIMELINE SCRUBBER UI
+      const progressPct = (frame.t / DURATION) * 100;
+      timelineProgressEl.style.width = `${progressPct}%`;
+      scrubberHandleEl.style.left = `${progressPct}%`;
+      timeDisplayEl.textContent = `${formatTime(frame.t)} / ${formatTime(DURATION)}`;
+    }
+
+    // --- 9b. 3D SCREEN-SPACE SENSOR LABELS & INTERACTIVE HOVER SYSTEM ---
+    const tempV = new THREE.Vector3();
+    const overlayEl = document.getElementById("sensor-labels-overlay");
+
+    function update3DLabels(rogueId, verifierIds, hoveredId, sec, isAttackActive) {
+      if (!overlayEl || !camera) return;
+      overlayEl.innerHTML = "";
+
+      const activeItems = [];
+      if (isAttackActive && rogueId) activeItems.push({ id: rogueId, type: "rogue" });
+      if (isAttackActive && verifierIds) {
+        verifierIds.forEach(vid => {
+          if (vid !== rogueId) activeItems.push({ id: vid, type: "verifier" });
+        });
+      }
+      if (isAttackActive) {
+        activeItems.push({ id: "CENTRAL_GATEWAY", type: "gateway" });
+      }
+      if (hoveredId && hoveredId !== rogueId && (!verifierIds || !verifierIds.includes(hoveredId)) && hoveredId !== "CENTRAL_GATEWAY") {
+        activeItems.push({ id: hoveredId, type: "hover" });
+      }
+
+      activeItems.forEach(item => {
+        const nodeObj = nodeObjects[item.id];
+        if (!nodeObj || !nodeObj.group.visible) return;
+
+        nodeObj.group.getWorldPosition(tempV);
+        tempV.project(camera);
+
+        // Discard points behind the camera plane
+        if (tempV.z > 1.0) return;
+
+        const x = (tempV.x * 0.5 + 0.5) * window.innerWidth;
+        const y = (-tempV.y * 0.5 + 0.5) * window.innerHeight;
+
+        if (x < -100 || x > window.innerWidth + 100 || y < -100 || y > window.innerHeight + 100) return;
+
+        const spec = SENSOR_SPECS[item.id] || { name: nodeObj.def.label, short: nodeObj.def.label };
+        const pin = document.createElement("div");
+        pin.className = "sensor-pin-label";
+
+        if (item.type === "rogue") {
+          if (sec === 3) {
+            pin.classList.add("pin-isolated");
+            pin.innerHTML = `<span>⛔ ISOLATED (CAN DROPPED):</span> <strong>${spec.short || spec.name}</strong>`;
+          } else {
+            pin.classList.add("pin-causing-issue");
+            pin.innerHTML = `<span>🚨 UNISOLATED ATTACK:</span> <strong>${spec.short || spec.name}</strong> <span style="font-size:9px; opacity:0.85;">➔ CASCADING</span>`;
+          }
+        } else if (item.type === "verifier") {
+          pin.classList.add("pin-verifier");
+          if (sec === 3) {
+            pin.innerHTML = `<span>🛡️ VERIFIER & SYNTH SOURCE:</span> <strong>${spec.short || spec.name}</strong>`;
+          } else {
+            pin.innerHTML = `<span>🛡️ AUDITING VERIFIER:</span> <strong>${spec.short || spec.name}</strong>`;
+          }
+        } else if (item.type === "gateway") {
+          if (sec === 3) {
+            pin.classList.add("pin-synthesis");
+            pin.innerHTML = `<span>🔄 VIRTUAL SYNTHESIS:</span> <strong>CENTRAL GATEWAY (SAFE 50 km/h)</strong>`;
+          } else {
+            pin.classList.add("pin-corrupted");
+            pin.innerHTML = `<span>💥 CORRUPTED GATEWAY:</span> <strong>BLINDLY EXECUTING WIRE LIE</strong>`;
+          }
+        } else {
+          pin.classList.add("pin-hovered");
+          pin.innerHTML = `<span>🔍 SENSOR:</span> <strong>${spec.name}</strong>`;
+        }
+
+        pin.style.left = `${x}px`;
+        pin.style.top = `${y - 14}px`;
+        overlayEl.appendChild(pin);
+      });
+    }
+
+    function checkSensorHover(frame) {
+      if (!camera || !sensorHitMeshes || sensorHitMeshes.length === 0) return;
+      raycaster.setFromCamera(mouse, camera);
+      const visibleHitMeshes = sensorHitMeshes.filter(m => m.parent && m.parent.visible);
+      const intersects = raycaster.intersectObjects(visibleHitMeshes);
+
+      if (intersects.length > 0) {
+        const hit = intersects[0];
+        const nodeId = hit.object.userData.nodeId;
+        hoveredNodeId = nodeId;
+        document.body.style.cursor = "pointer";
+        showSensorTooltip(nodeId, frame, tooltipMouseX, tooltipMouseY);
+      } else {
+        if (hoveredNodeId !== null) {
+          hoveredNodeId = null;
+          document.body.style.cursor = "default";
+          hideSensorTooltip();
+        }
+      }
+    }
+
+    function showSensorTooltip(nodeId, frame, mouseX, mouseY) {
+      const tooltip = document.getElementById("sensor-hover-tooltip");
+      if (!tooltip) return;
+
+      const sec = frame ? (frame.section || (frame.t < (DURATION / 3.0) ? 1 : (frame.t < (2.0 * DURATION / 3.0) ? 2 : 3))) : 1;
+      const isAttackActive = !!(frame && ((frame.attacks && frame.attacks.length > 0) || (frame.revoked && frame.revoked.length > 0) || (frame.attacked_sensor && sec >= 2)));
+
+      if (nodeId === "CENTRAL_GATEWAY") {
+        let statusBadge = "";
+        let gatewayStateText = "";
+        if (sec === 3 && isAttackActive) {
+          statusBadge = `<div class="sht-status-badge" style="background: rgba(0, 255, 136, 0.95); color: #05140d; font-weight: 800;">🛡️ VIRTUAL SENSOR SYNTHESIS ENGAGED</div>`;
+          gatewayStateText = `ZTA has quarantined the rogue CAN arbitration ID. The Virtual Sensor Synthesizer (VSS) blends verified redundant kinematic data and injects nominal control commands into the powertrain. Vehicle cruising stably at 50 km/h.`;
+        } else if (sec === 2 && isAttackActive) {
+          statusBadge = `<div class="sht-status-badge sht-status-attacking">💥 UNPROTECTED: CASCADING TO POWERTRAIN</div>`;
+          gatewayStateText = `Legacy vehicle without Zero Trust. Corrupted sensor signals pass directly from the shared CAN bus into the vehicle motion controller, triggering violent runaway/swerve!`;
+        } else {
+          statusBadge = `<div class="sht-status-badge sht-status-normal">🟢 SECURE GATEWAY ENCLAVE (PEP ACTIVE)</div>`;
+          gatewayStateText = `Intra-vehicle Central Gateway & Zero Trust Policy Engine monitoring all 24 sensors at 0.098ms decision latency.`;
+        }
+
+        tooltip.innerHTML = `
+          <div class="sht-header">
+            <div>
+              <div class="sht-title">Zero Trust Policy Enforcement & Gateway</div>
+              <div class="sht-id">ECU: CENTRAL_GATEWAY / VSS</div>
+            </div>
+            <div class="sht-subsystem">Motion Control Core</div>
+          </div>
+          ${statusBadge}
+          <div class="sht-grid">
+            <div class="sht-kv">
+              <div class="sht-kv-label">PEP Firewall Status</div>
+              <div class="sht-kv-val" style="color: ${sec === 3 ? '#00ff88' : '#ff0055'};">${sec === 3 ? 'ACTIVE ISOLATION' : 'UNPROTECTED'}</div>
+            </div>
+            <div class="sht-kv">
+              <div class="sht-kv-label">Blast Radius Containment</div>
+              <div class="sht-kv-val" style="color: ${sec === 3 ? '#00ff88' : '#ff0055'};">${sec === 3 ? '0 NODES (CONTAINED)' : 'ALL ECUs (LEAKING)'}</div>
+            </div>
+            <div class="sht-kv">
+              <div class="sht-kv-label">Virtual Synthesis</div>
+              <div class="sht-kv-val" style="color: ${sec === 3 ? '#00ff88' : '#ff9900'};">${sec === 3 ? 'NOMINAL SUBSTITUTION' : 'OFF (BLIND WIRE)'}</div>
+            </div>
+            <div class="sht-kv">
+              <div class="sht-kv-label">Decision Latency</div>
+              <div class="sht-kv-val" style="color: #00f0ff;">0.098 ms</div>
+            </div>
+          </div>
+          <div class="sht-verif-section" style="border-color: rgba(0, 240, 255, 0.35); background: rgba(0, 240, 255, 0.05);">
+            <div class="sht-verif-title" style="color: #00f0ff;">⚙️ ARCHITECTURAL FUNCTION:</div>
+            <div class="sht-verif-text">${gatewayStateText}</div>
+          </div>
+        `;
+
+        let left = mouseX + 18;
+        let top = mouseY + 18;
+        if (left + 290 > window.innerWidth) left = mouseX - 308;
+        if (top + 260 > window.innerHeight) top = mouseY - 278;
+        tooltip.style.left = `${Math.max(10, left)}px`;
+        tooltip.style.top = `${Math.max(10, top)}px`;
+        tooltip.style.display = "block";
+        return;
+      }
+
+      const spec = SENSOR_SPECS[nodeId] || {
+        name: nodeId,
+        short: nodeId,
+        subsystem: "Vehicle Subsystem",
+        unit: "",
+        verifiers: [],
+        proof: "Network cross-audit consistency"
+      };
+
+      const nodeTelemetry = frame && frame.nodes ? frame.nodes[nodeId] : null;
+      const isRevoked = frame && frame.revoked && frame.revoked.includes(nodeId);
+      const atk = frame && frame.attacks ? frame.attacks.find(a => a.node_id === nodeId) : null;
+      const isAttacking = !!atk;
+      
+      const activeRogueId = (frame && frame.attacks && frame.attacks.length > 0) 
+        ? frame.attacks[0].node_id 
+        : (frame && frame.attacked_sensor ? frame.attacked_sensor : null);
+      const isActingAsVerifier = activeRogueId && (SENSOR_SPECS[activeRogueId]?.verifiers || []).includes(nodeId);
+
+      let statusBadgeHtml = "";
+      if (isAttacking || isRevoked) {
+        if (sec === 3) {
+          statusBadgeHtml = `<div class="sht-status-badge" style="background: rgba(255, 0, 60, 0.95); border: 1.5px solid #00f0ff; color: #fff; font-weight: 800;">⛔ ISOLATED & QUARANTINED BY ZTA</div>`;
+        } else {
+          statusBadgeHtml = `<div class="sht-status-badge sht-status-attacking">🚨 UNISOLATED ATTACK (CASCADING)</div>`;
+        }
+      } else if (isActingAsVerifier) {
+        const rogueSpec = SENSOR_SPECS[activeRogueId];
+        statusBadgeHtml = `<div class="sht-status-badge sht-status-verifier">🛡️ ACTIVE VERIFIER (Auditing ${rogueSpec?.short || activeRogueId})</div>`;
+      } else {
+        statusBadgeHtml = `<div class="sht-status-badge sht-status-normal">🟢 VERIFIED & TRUSTED</div>`;
+      }
+
+      // Live Telemetry Values
+      let wireValStr = "--";
+      let gtValStr = "--";
+      let trustStr = "1.00";
+      let verdictStr = "ALLOW";
+
+      if (nodeTelemetry) {
+        wireValStr = typeof nodeTelemetry.val === "number" ? `${nodeTelemetry.val.toFixed(2)}${spec.unit ? ' ' + spec.unit : ''}` : `${nodeTelemetry.val}`;
+        gtValStr = typeof nodeTelemetry.gt === "number" ? `${nodeTelemetry.gt.toFixed(2)}${spec.unit ? ' ' + spec.unit : ''}` : `${nodeTelemetry.gt}`;
+        trustStr = typeof nodeTelemetry.trust === "number" ? nodeTelemetry.trust.toFixed(2) : "1.00";
+        verdictStr = nodeTelemetry.verdict || "ALLOW";
+      } else if (atk) {
+        wireValStr = `${atk.wire}${spec.unit ? ' ' + spec.unit : ''}`;
+        gtValStr = `${atk.gt}${spec.unit ? ' ' + spec.unit : ''}`;
+        trustStr = typeof atk.trust === "number" ? atk.trust.toFixed(2) : "0.10";
+      }
+
+      if (sec === 2 && (isAttacking || isRevoked)) {
+        verdictStr = "ALLOW (NO PEP)";
+      }
+
+      // Dynamic Cross-Verification Information
+      let verifHtml = "";
+      if (isAttacking || isRevoked) {
+        const vList = (spec.verifiers || []).map(v => `<span class="hud-verifier-pill">🛡️ ${SENSOR_SPECS[v]?.short || v}</span>`).join(" ");
+        verifHtml = `
+          <div class="sht-verif-section" style="border-color: rgba(255,0,85,0.35); background: rgba(255,0,85,0.06);">
+            <div class="sht-verif-title" style="color: #ff0055;">🚨 BEING AUDITED & DETECTED BY:</div>
+            <div style="margin-bottom: 5px; display: flex; flex-wrap: wrap; gap: 3px;">${vList}</div>
+            <div class="sht-verif-text" style="color: #ffd6e0;"><strong>Proof:</strong> ${spec.proof}</div>
+            <div class="sht-verif-text" style="color: ${sec === 3 ? '#00ff88' : '#ff4466'}; margin-top: 4px;">
+              ${sec === 3 
+                ? '🔒 <strong>Containment:</strong> CAN frames dropped at PEP. Virtual Sensor Synthesizer maintains steady cruise at 50 km/h.' 
+                : '⚠️ <strong>Containment:</strong> NONE. Corrupted data flows unhindered across legacy CAN bus to actuators!'}
+            </div>
+          </div>
+        `;
+      } else if (isActingAsVerifier) {
+        const rogueSpec = SENSOR_SPECS[activeRogueId];
+        verifHtml = `
+          <div class="sht-verif-section" style="border-color: rgba(255,183,3,0.45); background: rgba(255,183,3,0.06);">
+            <div class="sht-verif-title" style="color: #ffb703;">🛡️ ACTIVE VERIFICATION ROLE:</div>
+            <div class="sht-verif-text">Cross-checking <strong>${rogueSpec?.name || activeRogueId}</strong> via kinematic consensus:</div>
+            <div class="sht-verif-text" style="color: #fff; margin-top: 3px;">${rogueSpec?.proof || 'Physical correlation'}</div>
+            ${sec === 3 ? '<div class="sht-verif-text" style="color: #00ff88; margin-top: 3px;">✔️ Providing redundant data stream to Virtual Sensor Synthesizer (VSS).</div>' : ''}
+          </div>
+        `;
+      } else {
+        const vList = (spec.verifiers || []).map(v => `<span style="display:inline-block; font-size:9.5px; background:rgba(255,255,255,0.06); padding:2px 5px; border-radius:3px; margin:1px;">${SENSOR_SPECS[v]?.short || v}</span>`).join(" ");
+        verifHtml = `
+          <div class="sht-verif-section">
+            <div class="sht-verif-title">🔗 VERIFICATION AUDITORS (REDUNDANCY):</div>
+            <div style="margin-bottom: 4px;">${vList}</div>
+            <div class="sht-verif-text">${spec.proof}</div>
+          </div>
+        `;
+      }
+
+      tooltip.innerHTML = `
+        <div class="sht-header">
+          <div>
+            <div class="sht-title">${spec.name}</div>
+            <div class="sht-id">CAN ID: ${nodeId}</div>
+          </div>
+          <div class="sht-subsystem">${spec.subsystem}</div>
+        </div>
+        ${statusBadgeHtml}
+        <div class="sht-grid">
+          <div class="sht-kv">
+            <div class="sht-kv-label">Wire Value (Observed)</div>
+            <div class="sht-kv-val" style="color: ${isAttacking ? '#ff0055' : '#00f0ff'};">${wireValStr}</div>
+          </div>
+          <div class="sht-kv">
+            <div class="sht-kv-label">Ground Truth (Physical)</div>
+            <div class="sht-kv-val" style="color: #00ff88;">${gtValStr}</div>
+          </div>
+          <div class="sht-kv">
+            <div class="sht-kv-label">Trust Score</div>
+            <div class="sht-kv-val" style="color: ${parseFloat(trustStr) < 0.5 ? '#ff0055' : '#00ff88'};">${trustStr}</div>
+          </div>
+          <div class="sht-kv">
+            <div class="sht-kv-label">PEP Policy Verdict</div>
+            <div class="sht-kv-val" style="color: ${verdictStr === 'ALLOW' ? '#00ff88' : '#ff0055'};">${verdictStr}</div>
+          </div>
+        </div>
+        ${verifHtml}
+      `;
+
+      let left = mouseX + 18;
+      let top = mouseY + 18;
+      const tooltipWidth = 290;
+      const tooltipHeight = 260;
+
+      if (left + tooltipWidth > window.innerWidth) {
+        left = mouseX - tooltipWidth - 18;
+      }
+      if (top + tooltipHeight > window.innerHeight) {
+        top = mouseY - tooltipHeight - 18;
+      }
+
+      tooltip.style.left = `${Math.max(10, left)}px`;
+      tooltip.style.top = `${Math.max(10, top)}px`;
+      tooltip.style.display = "block";
+    }
+
+    function hideSensorTooltip() {
+      const tooltip = document.getElementById("sensor-hover-tooltip");
+      if (tooltip) tooltip.style.display = "none";
+    }
+
+    // --- 9. ROAD ANIMATION & CAMERA SYSTEM ---
+    let roadOffset = 0;
+
+    function updateRoadAndCamera(dt, speed, steerAngle, dist, instant = false) {
+      if (dist !== undefined) {
+        roadOffset = dist;
+      } else {
+        roadOffset += speed * dt;
+      }
+
+      // Cycle Thomason Roundabout every 240 meters
+      const roundZ = 120 - ((roadOffset % 240));
+      roundaboutGroup.position.z = roundZ;
+
+      // Animate center yellow dashed stripes moving from front to back
+      stripes.forEach((s) => {
+        let z = 200 - (((s.index * 20) + roadOffset) % 400);
+        s.mesh.position.z = z;
+        // Hide stripes that intersect the Thomason Roundabout island
+        s.mesh.visible = Math.abs(z - roundZ) > 15.0;
+      });
+
+      // Keep roadGroup orientation rock-solid (NO random spinning of the world!)
+      roadGroup.rotation.set(0, 0, 0);
+
+      spotL.position.set(-0.75, 0.65, 2.2);
+      spotL.target.position.set(-0.75, 0, 30);
+      spotR.position.set(0.75, 0.65, 2.2);
+      spotR.target.position.set(0.75, 0, 30);
+
+      // Camera shake decay
+      let shakeX = 0, shakeY = 0;
+      if (cameraShake > 0) {
+        shakeX = (Math.random() - 0.5) * cameraShake * 0.15;
+        shakeY = (Math.random() - 0.5) * cameraShake * 0.15;
+        cameraShake = Math.max(0, cameraShake - dt * 1.5);
+      }
+
+      if (currentCameraMode === "chase") {
+        // Chase camera stays directly behind the vehicle along its heading, framing the turn cleanly
+        const yaw = carRoot.rotation.y;
+        const camDist = 7.8;
+        const targetCamX = carRoot.position.x - Math.sin(yaw) * camDist * 0.4 + shakeX;
+        const targetCamZ = -Math.cos(yaw) * camDist;
+        const targetCamY = 2.8 + shakeY;
+        const targetCamPos = new THREE.Vector3(targetCamX, targetCamY, targetCamZ);
+        if (instant) {
+          camera.position.copy(targetCamPos);
+        } else {
+          camera.position.lerp(targetCamPos, 0.15);
+        }
+        camera.lookAt(carRoot.position.x + Math.sin(yaw) * 6.0, 0.9, 7.0);
+      } else if (currentCameraMode === "cockpit") {
+        camera.position.set(carRoot.position.x - 0.35 + shakeX, 1.1 + shakeY, 0.2);
+        camera.lookAt(carRoot.position.x - 0.35 + carRoot.rotation.y * 3.0, 1.0, 15.0);
+      } else if (currentCameraMode === "top") {
+        camera.position.set(carRoot.position.x, 18.0, 0.5);
+        camera.lookAt(carRoot.position.x, 0, 0.5);
+      } else if (currentCameraMode === "orbit") {
+        if (controls) controls.update();
+      }
+    }
+
+    // --- 10. MAIN ANIMATION LOOP ---
+    function animate(timestamp) {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
+      lastFrameTime = timestamp;
+
+      if (isPlaying && telemetry.length > 0) {
+        const framesToAdvance = (dt * 10) * playbackSpeed;
+        currentIndex += framesToAdvance;
+        if (currentIndex >= telemetry.length) {
+          currentIndex = 0;
+        }
+      }
+
+      const frameIdx = Math.floor(currentIndex);
+      const frame = telemetry[frameIdx];
+      if (frame) {
+        applyFrame(frame, dt);
+        updateSmokeParticles(dt);
+        updateRoadAndCamera(dt, frame.speed, frame.steer_angle, frame.dist);
+        checkSensorHover(frame);
+      }
+
+      if (verifLaserLines && verifLaserLines.visible) {
+        verifLaserMat.opacity = 0.55 + Math.sin(timestamp * 0.008) * 0.35;
+      }
+      if (synthLaserLines && synthLaserLines.visible) {
+        synthLaserMat.opacity = 0.60 + Math.sin(timestamp * 0.012) * 0.35;
+      }
+      if (cascadeLaserLine && cascadeLaserLine.visible) {
+        cascadeLaserMat.opacity = 0.65 + Math.sin(timestamp * 0.015) * 0.35;
+      }
+      if (isolationCageGroup && isolationCageGroup.visible) {
+        isolationCageGroup.rotation.y += 0.025;
+        cageRing1.rotation.z += 0.03;
+        cageRing2.rotation.x += 0.035;
+        const cScale = 1.0 + Math.sin(timestamp * 0.01) * 0.08;
+        isolationCageGroup.scale.set(cScale, cScale, cScale);
+      }
+      if (gatewayMesh) {
+        gatewayMesh.rotation.y += 0.015;
+        gatewayRing.rotation.z -= 0.02;
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    // --- 11. INTERACTIVE CONTROLS ---
+
+    btnPlay.addEventListener("click", () => {
+      initAudio();
+      isPlaying = !isPlaying;
+      btnPlay.textContent = isPlaying ? "⏸" : "▶";
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        btnPlay.click();
+      }
+    });
+
+    // Sound toggle
+    const btnSound = document.getElementById("btn-sound");
+    btnSound.addEventListener("click", () => {
+      initAudio();
+      soundEnabled = !soundEnabled;
+      btnSound.classList.toggle("active", soundEnabled);
+      btnSound.textContent = soundEnabled ? "🔊 SFX: ON" : "🔇 SFX: OFF";
+    });
+
+    // Step +/- 2s
+    document.getElementById("btn-step-back").addEventListener("click", () => {
+      initAudio();
+      currentIndex = Math.max(0, currentIndex - 20);
+      applyFrame(telemetry[Math.floor(currentIndex)], 0.05);
+    });
+    document.getElementById("btn-step-fwd").addEventListener("click", () => {
+      initAudio();
+      currentIndex = Math.min(telemetry.length - 1, currentIndex + 20);
+      applyFrame(telemetry[Math.floor(currentIndex)], 0.05);
+    });
+
+    // JUMP TO NEXT ATTACK (Now jumps to real attacks at 170.0s and 240.0s!)
+    document.getElementById("btn-jump-attack").addEventListener("click", () => {
+      initAudio();
+      const curT = telemetry[Math.floor(currentIndex)].t;
+      const attackTimes = detectedAttackIntervals.map(ai => ai.start);
+      if (attackTimes.length === 0) return;
+
+      const nextT = attackTimes.find(t => t > curT + 0.5) || attackTimes[0];
+      const targetIdx = telemetry.findIndex(f => f.t >= nextT);
+      if (targetIdx !== -1) {
+        currentIndex = targetIdx;
+        applyFrame(telemetry[currentIndex], 0.05);
+      }
+    });
+
+    // Speed Buttons
+    document.querySelectorAll(".speed-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".speed-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        playbackSpeed = parseFloat(btn.dataset.speed);
+      });
+    });
+
+    // Scrubber drag
+    let isScrubbing = false;
+    function seekToClientX(clientX) {
+      initAudio();
+      const rect = timelineWrapEl.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      currentIndex = Math.floor(pct * (telemetry.length - 1));
+      applyFrame(telemetry[currentIndex], 0.05);
+    }
+
+    timelineWrapEl.addEventListener("mousedown", (e) => {
+      isScrubbing = true;
+      seekToClientX(e.clientX);
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (isScrubbing) seekToClientX(e.clientX);
+    });
+    window.addEventListener("mouseup", () => {
+      isScrubbing = false;
+    });
+
+    // Camera Modes
+    const camButtons = {
+      chase: document.getElementById("btn-chase"),
+      orbit: document.getElementById("btn-orbit"),
+      cockpit: document.getElementById("btn-cockpit"),
+      top: document.getElementById("btn-top")
+    };
+
+    function setCamMode(mode) {
+      currentCameraMode = mode;
+      Object.values(camButtons).forEach(b => b.classList.remove("active"));
+      camButtons[mode].classList.add("active");
+
+      if (controls) {
+        if (mode === "orbit") {
+          controls.enabled = true;
+          camera.position.set(5, 4, 8);
+          controls.target.set(0, 0.8, 0);
+        } else {
+          controls.enabled = false;
+        }
+      }
+    }
+
+    camButtons.chase.addEventListener("click", () => setCamMode("chase"));
+    camButtons.orbit.addEventListener("click", () => setCamMode("orbit"));
+    camButtons.cockpit.addEventListener("click", () => setCamMode("cockpit"));
+    camButtons.top.addEventListener("click", () => setCamMode("top"));
+
+    // X-Ray Mode
+    const btnXray = document.getElementById("btn-xray");
+    btnXray.addEventListener("click", () => {
+      isXray = !isXray;
+      btnXray.classList.toggle("active", isXray);
+      if (isXray) {
+        bodyPaintMat.wireframe = true;
+        bodyPaintMat.transparent = true;
+        bodyPaintMat.opacity = 0.35;
+      } else {
+        bodyPaintMat.wireframe = false;
+        bodyPaintMat.transparent = false;
+        bodyPaintMat.opacity = 1.0;
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 3-Section Direct Navigation Handler
+    window.jumpToSection = function(sec) {
+      initAudio();
+      let targetT = 0.0;
+      if (sec === 1) targetT = 0.0;
+      else if (sec === 2) targetT = 300.0;
+      else if (sec === 3) targetT = 600.0;
+
+      const idx = telemetry.findIndex(f => f.t >= targetT);
+      if (idx !== -1) {
+        currentIndex = idx;
+        applyFrame(telemetry[currentIndex], 0.05, true);
+        updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+      }
+    };
+
+    // Attack Section Direct Navigation
+    window.jumpToAttackSection = function(targetSec) {
+      initAudio();
+      const targetAttacks = detectedAttackIntervals.filter(ai => {
+        const s = ai.start < (DURATION / 3.0) ? 1 : (ai.start < (2.0 * DURATION / 3.0) ? 2 : 3);
+        return s === targetSec;
+      });
+      if (targetAttacks.length > 0) {
+        const targetT = targetAttacks[0].start;
+        const idx = telemetry.findIndex(f => f.t >= targetT);
+        if (idx !== -1) {
+          currentIndex = idx;
+          applyFrame(telemetry[currentIndex], 0.05, true);
+          updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+        }
+      } else {
+        jumpToSection(targetSec);
+      }
+    };
+
+    // Skip to next attack (globally or within a specific section)
+    window.jumpToNextAttack = function(targetSec) {
+      initAudio();
+      const curT = telemetry[Math.floor(currentIndex)].t;
+      let candidates = detectedAttackIntervals;
+      if (targetSec) {
+        candidates = detectedAttackIntervals.filter(ai => {
+          const s = ai.start < (DURATION / 3.0) ? 1 : (ai.start < (2.0 * DURATION / 3.0) ? 2 : 3);
+          return s === targetSec;
+        });
+      }
+      if (candidates.length === 0) return;
+      const nextAtk = candidates.find(ai => ai.start > curT + 0.5) || candidates[0];
+      const idx = telemetry.findIndex(f => f.t >= nextAtk.start);
+      if (idx !== -1) {
+        currentIndex = idx;
+        applyFrame(telemetry[currentIndex], 0.05, true);
+        updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+      }
+    };
+
+    // Support URL query parameters (?t=8.6&cam=top)
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.has("t")) {
+      const targetT = parseFloat(urlParams.get("t"));
+      const idx = telemetry.findIndex(f => f.t >= targetT);
+      if (idx !== -1) {
+        currentIndex = idx;
+        applyFrame(telemetry[currentIndex], 0.05, true);
+        updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+      }
+    }
+    if (urlParams.has("cam")) {
+      setCamMode(urlParams.get("cam"));
+    }
+  </script>
+</body>
+</html>

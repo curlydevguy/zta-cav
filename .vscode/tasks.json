@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "🌐 Open 3D Digital Twin in Browser (Instant)",
+      "type": "shell",
+      "command": "bash run_pipeline.sh --open-only",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "🚀 Run Full End-to-End Pipeline (25 Min)",
+      "type": "shell",
+      "command": "bash run_pipeline.sh 1500.0",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+# Zero-Trust Architecture for Connected & Autonomous Vehicles (ZTA-CAV)
+# Core CAN bus simulation, anomaly detection, and fail-operational controller require Python 3.8+
+# SUMO TraCI interface (required for SUMO traffic co-simulation):
+traci>=1.18.0

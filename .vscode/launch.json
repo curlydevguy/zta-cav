@@ -1,0 +1,35 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: Run Full Co-Simulation (25 Min)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/run_iitr_experiment.py",
+      "args": ["--duration", "1500.0"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+
+    {
+      "name": "Python: Export 3D Telemetry (10Hz)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/export_3d_telemetry.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Python: Standalone ZTA Controller",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/controller/zta_controller.py",
+      "args": [
+        "--trace", "${workspaceFolder}/logs/iitr_can_trace.jsonl",
+        "--out", "${workspaceFolder}/logs/iitr_decisions.jsonl"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
