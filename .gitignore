@@ -8,6 +8,7 @@ logs/*.jsonl
 
 # Duplicate telemetry JSON (telemetry_data.js is used by 3d_visualizer.html)
 telemetry_data.json
+telemetry_v2x_data.json
 
 # Archive / legacy artifacts
 archive/
