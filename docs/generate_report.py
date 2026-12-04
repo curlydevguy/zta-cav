@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 def generate_pdf():
-    base_dir = Path("/home/manpreetchaudhary/zta-cav")
+    base_dir = Path("/home/manpreetchaudhary/Documents/projects/zta/cav")
     docs_dir = base_dir / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     html_path = docs_dir / "report.html"
