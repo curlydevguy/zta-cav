@@ -2,6 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "🚀 Run CAV Digital Twin (3D Simulator + Live Terminal)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/run_cav_digital_twin.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
       "name": "Python: Run Full Co-Simulation (25 Min)",
       "type": "debugpy",
       "request": "launch",
@@ -10,7 +18,6 @@
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
     },
-
     {
       "name": "Python: Export 3D Telemetry (10Hz)",
       "type": "debugpy",

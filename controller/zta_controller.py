@@ -33,6 +33,7 @@ reads them.
 from __future__ import annotations
 import argparse
 import json
+import math
 import time
 import dataclasses
 from dataclasses import dataclass, field
@@ -43,7 +44,37 @@ from pathlib import Path
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from controller.policy import (POLICY_TABLE, CONSISTENCY_GROUPS, CHECK_WEIGHTS,
-                                FAIL_THRESHOLD, ALLOW_SCORE_MIN)
+                                FAIL_THRESHOLD, ALLOW_SCORE_MIN,
+                                WHEELBASE_L, TRACK_WIDTH_D, STEER_RATIO,
+                                TDSC_BETA, TDSC_THETA_0, TDSC_LAMBDA, TDSC_MU,
+                                TDSC_DECAY_RHO, TDSC_W_MIN, TDSC_W_MAX,
+                                TDSC_SIGMA_A1, TDSC_SIGMA_A2, REVOKE_TRUST_THRESHOLD,
+                                FLAG_TRUST_THRESHOLD)
+
+
+def cosine_similarity(v1: list[float], v2: list[float]) -> float:
+    """Computes normalized cosine similarity CI_ij between vectors v1 and v2 (Huang et al., Eq. 2)."""
+    if not v1 or not v2:
+        return 1.0
+    k = min(len(v1), len(v2))
+    if k < 2:
+        return 1.0
+    a = v1[-k:]
+    b = v2[-k:]
+    dot = sum(x * y for x, y in zip(a, b))
+    norm1 = math.sqrt(sum(x * x for x in a))
+    norm2 = math.sqrt(sum(y * y for y in b))
+
+    # Boundary handling for vehicle at rest or straight heading
+    if norm1 < 1e-3 and norm2 < 1e-3:
+        return 1.0  # Perfect agreement (both near zero)
+    if (norm1 < 1e-3 and norm2 > 0.5) or (norm2 < 1e-3 and norm1 > 0.5):
+        return 0.0  # Acute contradiction (one stationary, one active)
+    if norm1 < 1e-6 or norm2 < 1e-6:
+        return 0.5  # Indeterminate noise floor
+
+    sim = dot / (norm1 * norm2)
+    return max(-1.0, min(1.0, sim))
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +91,7 @@ class NodeState:
     last_value: float | None = None
     recent_frame_times: deque = field(default_factory=lambda: deque(maxlen=200))  # for rate calc
     value_seen: set = field(default_factory=set)  # rounded values seen (replay heuristic)
+    rolling_series: deque = field(default_factory=lambda: deque(maxlen=TDSC_W_MAX)) # (ts, value)
 
 
 class ContextManager:
@@ -68,12 +100,39 @@ class ContextManager:
     def __init__(self):
         self.state: dict[str, NodeState] = defaultdict(NodeState)
         self.latest_by_group_member: dict[str, tuple[float, float]] = {}  # node -> (ts, value)
+        self.accel_history: deque = deque(maxlen=TDSC_W_MAX)
+
+    def _compute_adaptive_window(self) -> int:
+        """
+        Acceleration-variance adaptive sliding window W(sigma_a) (Huang et al., Eq. 8).
+        Steady cruise -> W_max (high statistical confidence, low false alarm)
+        Dynamic maneuver / cornering -> W_min (high agility, fast attack detection)
+        """
+        if len(self.accel_history) < 5:
+            return TDSC_W_MAX
+        vals = [v for _, v in self.accel_history]
+        sigma_a = pstdev(vals) if len(vals) > 1 else 0.0
+
+        if sigma_a < TDSC_SIGMA_A1:
+            return TDSC_W_MAX
+        elif sigma_a > TDSC_SIGMA_A2:
+            return TDSC_W_MIN
+        else:
+            fraction = (sigma_a - TDSC_SIGMA_A1) / max(1e-5, (TDSC_SIGMA_A2 - TDSC_SIGMA_A1))
+            w = TDSC_W_MAX - int(fraction * (TDSC_W_MAX - TDSC_W_MIN))
+            return max(TDSC_W_MIN, min(TDSC_W_MAX, w))
 
     def update_and_check(self, frame: dict) -> dict:
         node_id = frame["node_id"]
         ts, value = frame["ts"], frame["value"]
         policy = POLICY_TABLE.get(node_id)
         st = self.state[node_id]
+
+        # Record into rolling series
+        st.rolling_series.append((ts, value))
+        if node_id == "IMU_ACCEL_X":
+            self.accel_history.append((ts, value))
+        self.latest_by_group_member[node_id] = (ts, value)
 
         checks = {}
 
@@ -93,12 +152,6 @@ class ContextManager:
             checks["rate_of_change"] = 1.0  # no prior sample yet
 
         # 3. Replay detection -------------------------------------------------
-        # Real sensors carry continuous noise; an exact repeat of a
-        # previously-seen value (beyond quantization noise) after the
-        # signal has since moved on is a replay signature. Exception:
-        # values sitting exactly at a sensor's physical bound (e.g. brake
-        # pressure resting at 0 whenever the driver isn't braking) recur
-        # legitimately and often -- that's saturation, not replay.
         rounded = round(value, 6)
         at_boundary = (policy is not None and
                        (rounded == round(policy.bounds[0], 6) or rounded == round(policy.bounds[1], 6)))
@@ -112,8 +165,6 @@ class ContextManager:
             st.value_seen = set(list(st.value_seen)[-300:])
 
         # 4. Statistical baseline deviation -------------------------------------
-        # Uses ONLY the trusted (previously-ALLOWed) history, so an ongoing
-        # attack can't pollute the baseline it's being measured against.
         if len(st.trusted_history) >= 10:
             vals = [v for _, v in st.trusted_history]
             span = (policy.bounds[1] - policy.bounds[0]) if policy else 10.0
@@ -124,9 +175,8 @@ class ContextManager:
         else:
             checks["statistical"] = 1.0
 
-        # 5. Cross-sensor consistency ------------------------------------------
-        self.latest_by_group_member[node_id] = (ts, value)
-        checks["consistency"] = self._group_consistency(node_id, ts, value)
+        # 5. Multi-dimensional cross-sensor consistency (TDSC 2026) ------------
+        checks["consistency"] = self._multidimensional_consistency(node_id, ts, value)
 
         # 6. Domain check (discrete/boolean signals should sit at 0 or 1) ------
         if policy is not None and policy.is_boolean:
@@ -142,30 +192,109 @@ class ContextManager:
 
     def commit(self, node_id: str, ts: float, value: float, verdict: str) -> None:
         """Called after the PE verdict is known. Only frames the PDP trusts
-        (ALLOW) get folded into the statistical baseline -- this is what
-        keeps a slow-drift or in-progress spoof from corrupting its own
-        detection baseline over time."""
+        (ALLOW) get folded into the statistical baseline."""
         if verdict == "ALLOW":
             self.state[node_id].trusted_history.append((ts, value))
 
-    def _group_consistency(self, node_id: str, ts: float, value: float) -> float:
+    def _multidimensional_consistency(self, node_id: str, ts: float, value: float) -> float:
+        # Initial warm-up grace period: allow buffers to populate
+        if ts < 0.5:
+            return 1.0
+
+        w_len = self._compute_adaptive_window()
+        scores = []
+
         for grp in CONSISTENCY_GROUPS:
             if node_id not in grp["members"]:
                 continue
-            peers = []
-            for m in grp["members"]:
-                if m == node_id:
-                    continue
-                entry = self.latest_by_group_member.get(m)
-                if entry and abs(entry[0] - ts) < 1.0:  # peer reading within 1s window
-                    peers.append(entry[1])
-            if not peers:
-                return 1.0  # no peer data yet, can't judge
-            group_vals = peers + [value]
-            med = sorted(group_vals)[len(group_vals) // 2]
-            dev = abs(value - med)
-            return 1.0 if dev <= grp["tolerance"] else max(0.0, 1.0 - (dev - grp["tolerance"]) / (grp["tolerance"] * 3))
-        return 1.0  # not part of any group
+
+            grp_type = grp.get("type", "longitudinal")
+            if grp_type == "longitudinal":
+                # Longitudinal Kinematics Verification
+                ci_list = []
+                st_node = self.state[node_id]
+                vals_node = [v for _, v in list(st_node.rolling_series)[-w_len:]]
+
+                # Speed peers: SPEED_VEH and 4 wheel speeds
+                speed_nodes = ["SPEED_VEH", "WHEEL_SPD_FL", "WHEEL_SPD_FR", "WHEEL_SPD_RL", "WHEEL_SPD_RR"]
+                if node_id in speed_nodes:
+                    for peer_id in speed_nodes:
+                        if peer_id == node_id:
+                            continue
+                        p_series = self.state[peer_id].rolling_series
+                        p_vals = [v for _, v in list(p_series)[-w_len:]]
+                        if len(p_vals) >= 4 and len(vals_node) >= 4:
+                            ci_list.append(cosine_similarity(vals_node, p_vals))
+
+                    # Speed consensus: 5-node redundant consensus verifies speed independently
+                    pass
+
+                elif node_id == "IMU_ACCEL_X":
+                    # For IMU_ACCEL_X: compare mean acceleration against SPEED_VEH derivative
+                    spd_pairs = list(self.state["SPEED_VEH"].rolling_series)[-w_len:]
+                    node_pairs = list(st_node.rolling_series)[-w_len:]
+                    if len(spd_pairs) >= 6 and len(node_pairs) >= 4:
+                        dt_span = max(0.10, spd_pairs[-1][0] - spd_pairs[-6][0])
+                        a_spd = (spd_pairs[-1][1] - spd_pairs[-6][1]) / dt_span
+                        a_imu = value
+                        diff_a = abs(a_spd - a_imu)
+                        s_accel = 1.0 if diff_a <= 3.0 else max(0.0, 1.0 - (diff_a - 3.0) / 4.0)
+                        scores.append(s_accel)
+
+                # Consensus median & residual check for longitudinal speed
+                peers_recent = []
+                for m in speed_nodes:
+                    if m == node_id:
+                        continue
+                    entry = self.latest_by_group_member.get(m)
+                    if entry and abs(entry[0] - ts) < 1.0:
+                        peers_recent.append(entry[1])
+                if peers_recent and node_id in speed_nodes:
+                    med = sorted(peers_recent + [value])[len(peers_recent + [value]) // 2]
+                    dev = abs(value - med)
+                    # Calibrated drift detection threshold: 0.60 m/s (~2.2 km/h)
+                    s_scalar = 1.0 if dev <= 0.60 else max(0.0, 1.0 - (dev - 0.60) / 1.20)
+                else:
+                    s_scalar = 1.0
+
+                # Mean Cosine Similarity & Tanh Direct Trust (Eq. 3)
+                if ci_list:
+                    mean_ci = mean(ci_list)
+                    t_direct = (1.0 + math.tanh(TDSC_BETA * (mean_ci - 0.50))) / 2.0
+                    scores.append(min(t_direct, s_scalar))
+                else:
+                    scores.append(s_scalar)
+
+            elif grp_type == "lateral":
+                # Lateral Stability & Yaw Dynamics (Bicycle kinematics + z-score baseline disambiguation)
+                if node_id in ("STEER_ANGLE", "IMU_YAW_RATE"):
+                    st_entry = self.latest_by_group_member.get("STEER_ANGLE")
+                    imu_entry = self.latest_by_group_member.get("IMU_YAW_RATE")
+                    if st_entry and imu_entry and abs(st_entry[0] - ts) < 0.5 and abs(imu_entry[0] - ts) < 0.5:
+                        st_val = st_entry[1]
+                        imu_val = imu_entry[1]
+                        # Scale-invariant / Ackermann ratio: 4.0 / 15.0
+                        w_st = st_val * (4.0 / 15.0)
+                        diff_lat = abs(w_st - imu_val)
+
+                        if diff_lat <= 2.2:
+                            scores.append(1.0)
+                        else:
+                            # Disambiguate which node is deviating from its trusted statistical baseline
+                            st_hist = [v for _, v in self.state["STEER_ANGLE"].trusted_history]
+                            imu_hist = [v for _, v in self.state["IMU_YAW_RATE"].trusted_history]
+                            z_st = abs(st_val - mean(st_hist)) / max(1.0, pstdev(st_hist)) if len(st_hist) >= 5 else 0.0
+                            z_imu = abs(imu_val - mean(imu_hist)) / max(0.5, pstdev(imu_hist)) if len(imu_hist) >= 5 else 0.0
+
+                            penalty = max(0.0, 1.0 - (diff_lat - 2.2) / 3.5)
+                            if node_id == "STEER_ANGLE":
+                                scores.append(penalty if z_st >= z_imu else 1.0)
+                            else:
+                                scores.append(penalty if z_imu > z_st else 1.0)
+
+        if not scores:
+            return 1.0
+        return min(scores)
 
     def flood_check(self, node_id: str, now_ts: float) -> float:
         policy = POLICY_TABLE.get(node_id)
@@ -193,16 +322,22 @@ class ContextManager:
 
 class PolicyEngine:
     """Combines CM check results into a trust score + verdict (Fig.2 step 2).
-
-    Verdict uses a failure-count consensus rule rather than a pure linear
-    blend: a single strong signal (e.g. replay, or a physically-impossible
-    rate of change) should not be diluted away by four passing checks, the
-    way a weighted-average score would let happen. The weighted score is
-    still computed and logged -- it's useful severity context for the
-    (future) LLM layer -- but it does not solely decide ALLOW/FLAG/REVOKE.
+    Implements Dynamic Rate-of-Change Sigmoid Trust Fusion (Huang et al., Eq. 4-6).
     """
 
-    def evaluate(self, checks: dict, flood_ok: float) -> tuple[float, str, list[str]]:
+    def __init__(self):
+        self.node_trust: dict[str, float] = defaultdict(lambda: 1.0)
+        self.node_trust_history: dict[str, deque] = defaultdict(lambda: deque(maxlen=30))
+
+    def evaluate(self, node_id_or_checks, checks=None, flood_ok: float = 1.0) -> tuple[float, str, list[str]]:
+        if isinstance(node_id_or_checks, dict):
+            node_id = "UNKNOWN"
+            checks = node_id_or_checks
+            flood_ok = 1.0
+        else:
+            node_id = str(node_id_or_checks)
+            checks = checks or {}
+
         score = 0.0
         reasons = []
         failed = 0
@@ -217,15 +352,52 @@ class PolicyEngine:
             score *= 0.5
             reasons.append("rate=FLOOD")
 
-        if failed >= 2:
+        # Dynamic rate-of-change Sigmoid trust fusion (Huang et al., Eq. 4-6)
+        t_realtime = checks.get("consistency", 1.0)
+        if failed > 0:
+            t_realtime = min(t_realtime, score)
+
+        t_prev = self.node_trust[node_id]
+        delta_t = abs(t_realtime - t_prev)
+
+        # Sigmoid sensitivity weighting (Eq. 5)
+        # Large delta_T (attack onset) -> alpha_1 -> 1.0 (fast response)
+        # Small delta_T (stable operation) -> alpha_1 -> ~0.05 (noise filtering)
+        exponent = -TDSC_LAMBDA * (delta_t - TDSC_MU)
+        exponent = max(-50.0, min(50.0, exponent))
+        alpha_1 = 1.0 / (1.0 + math.exp(exponent))
+        alpha_2 = 1.0 - alpha_1
+
+        # Historical exponential time decay (Eq. 6)
+        hist = list(self.node_trust_history[node_id])
+        if hist:
+            weights = [math.exp(-TDSC_DECAY_RHO * (k + 1)) for k in range(len(hist))]
+            total_w = sum(weights)
+            t_history = sum(w * h for w, h in zip(weights, hist)) / total_w
+        else:
+            t_history = t_prev
+
+        # Comprehensive trust fusion (Eq. 4)
+        t_fused = alpha_1 * t_realtime + alpha_2 * t_history
+        t_fused = max(0.0, min(1.0, t_fused))
+
+        self.node_trust[node_id] = t_fused
+        self.node_trust_history[node_id].appendleft(t_fused)
+
+        # Verdict logic combining consensus failure count and dynamic continuous trust
+        if failed >= 2 or t_fused < REVOKE_TRUST_THRESHOLD:
             verdict = "REVOKE"
-        elif failed == 1:
+            if t_fused < REVOKE_TRUST_THRESHOLD:
+                reasons.append(f"trust_decay={t_fused:.2f}<{REVOKE_TRUST_THRESHOLD}")
+        elif failed == 1 or t_fused < FLAG_TRUST_THRESHOLD or score < ALLOW_SCORE_MIN:
             verdict = "FLAG"
-        elif score < ALLOW_SCORE_MIN:
-            verdict = "FLAG"   # no hard check failed, but baseline is drifting
+            if t_fused < FLAG_TRUST_THRESHOLD:
+                reasons.append(f"trust_drift={t_fused:.2f}<{FLAG_TRUST_THRESHOLD}")
         else:
             verdict = "ALLOW"
-        return round(score, 4), verdict, reasons
+
+        final_score = round(min(score, t_fused), 4)
+        return final_score, verdict, reasons
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +492,7 @@ class ZeroTrustController:
 
         checks = self.cm.update_and_check(frame)
         flood_ok = self.cm.flood_check(frame["node_id"], frame["ts"])
-        score, verdict, reasons = self.pe.evaluate(checks, flood_ok)
+        score, verdict, reasons = self.pe.evaluate(frame["node_id"], checks, flood_ok)
         intent = self.pa.build_intent(frame["node_id"], verdict, reasons)
         instruction = compile_for_pep(intent)
         pep = self._get_pep(frame["node_id"])

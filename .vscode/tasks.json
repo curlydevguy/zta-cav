@@ -2,13 +2,30 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "🌐 Open 3D Digital Twin in Browser (Instant)",
+      "label": "🚀 Launch CAV Digital Twin (3D Simulator + Live Terminal)",
       "type": "shell",
-      "command": "bash run_pipeline.sh --open-only",
+      "command": "python3 run_cav_digital_twin.py",
       "problemMatcher": [],
       "group": {
         "kind": "build",
         "isDefault": true
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "new",
+        "focus": true
+      }
+    },
+    {
+      "label": "🌐 Open 3D Visualizer Web Only",
+      "type": "shell",
+      "command": "bash run_pipeline.sh --open-only",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
       },
       "presentation": {
         "reveal": "always",
@@ -16,13 +33,17 @@
       }
     },
     {
-      "label": "🚀 Run Full End-to-End Pipeline (25 Min)",
+      "label": "🔬 Run Live SUMO-GUI Co-Simulation",
       "type": "shell",
-      "command": "bash run_pipeline.sh 1500.0",
+      "command": "python3 run_iitr_experiment.py --gui --delay 0.05",
       "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "presentation": {
         "reveal": "always",
-        "panel": "shared"
+        "panel": "new",
+        "focus": true
       }
     }
   ]

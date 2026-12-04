@@ -77,7 +77,7 @@ To experience the entire pipeline simultaneously in VS Code, arrange your worksp
 2. **Open the 3D Visualizer tab on the right**:
    - Press **`Ctrl + Shift + P`** (Command Palette).
    - Type **`Simple Browser: Show`** and press Enter.
-   - Enter: `file:///home/manpreetchaudhary/zta-cav/3d_visualizer.html`
+   - Enter: `file:///home/manpreetchaudhary/Documents/projects/zta/cav/3d_visualizer.html`
    - Drag the new tab to the right side of your screen to split the editor!
 3. **Open Terminal**: Press **`Ctrl + \``**.
 
