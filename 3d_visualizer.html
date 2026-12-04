@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -3012,6 +3013,11 @@
       timelineProgressEl.style.width = `${progressPct}%`;
       scrubberHandleEl.style.left = `${progressPct}%`;
       timeDisplayEl.textContent = `${formatTime(frame.t)} / ${formatTime(DURATION)}`;
+
+      // Send telemetry event to backend for live terminal monitoring (only when actively playing)
+      if (isPlaying && typeof sendTelemetryEventToBackend === "function") {
+        sendTelemetryEventToBackend(frame, sec);
+      }
     }
 
     // --- 9b. 3D SCREEN-SPACE SENSOR LABELS & INTERACTIVE HOVER SYSTEM ---
@@ -3429,18 +3435,29 @@
     }
     requestAnimationFrame(animate);
 
-    // --- 11. INTERACTIVE CONTROLS ---
+    // Synchronized Play / Pause Control
+    function setPlayState(playing, syncToBackend = true) {
+      isPlaying = playing;
+      if (btnPlay) btnPlay.textContent = isPlaying ? "⏸" : "▶";
+      if (syncToBackend && window.location.protocol.startsWith("http")) {
+        fetch("/api/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "pause", is_paused: !isPlaying })
+        }).catch(() => {});
+      }
+    }
 
     btnPlay.addEventListener("click", () => {
       initAudio();
-      isPlaying = !isPlaying;
-      btnPlay.textContent = isPlaying ? "⏸" : "▶";
+      setPlayState(!isPlaying, true);
     });
 
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space") {
         e.preventDefault();
-        btnPlay.click();
+        initAudio();
+        setPlayState(!isPlaying, true);
       }
     });
 
@@ -3631,6 +3648,92 @@
     }
     if (urlParams.has("cam")) {
       setCamMode(urlParams.get("cam"));
+    }
+
+    // --- 12. LIVE MISSION CONTROL & TERMINAL SYNCHRONIZATION ---
+    window._lastSentEventTime = 0;
+    window._lastSentAttackKey = "";
+
+    function sendTelemetryEventToBackend(frame, sec) {
+      try {
+        if (!isPlaying) return;
+        if (!window.location.protocol.startsWith("http")) return;
+        const hasAttack = (frame.attacks && frame.attacks.length > 0) || (frame.attacked_sensor && sec >= 2);
+        if (!hasAttack) return;
+
+        const now = performance.now();
+        const atk = (frame.attacks && frame.attacks.length > 0) ? frame.attacks[0] : null;
+        const node_id = atk ? atk.node_id : frame.attacked_sensor;
+        const atkKey = `${node_id}_${sec}`;
+
+        if (atkKey !== window._lastSentAttackKey || (now - window._lastSentEventTime > 900)) {
+          window._lastSentAttackKey = atkKey;
+          window._lastSentEventTime = now;
+          fetch("/api/telemetry_event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              t: frame.t,
+              sec: sec,
+              speed_kmh: frame.speed_kmh || (frame.speed * 3.6),
+              speed: frame.speed,
+              steer_angle: frame.steer_angle,
+              attack: {
+                node_id: node_id,
+                attack: atk ? atk.attack : "drift",
+                wire: atk ? atk.wire : frame.steer_angle,
+                gt: atk ? atk.gt : 0.0,
+                diff: atk ? atk.diff : 0.0,
+                trust: atk ? atk.trust : (sec === 3 ? 0.22 : 1.00)
+              }
+            })
+          }).catch(() => {});
+        }
+      } catch (err) {
+        // Safe failover
+      }
+    }
+
+    window.jumpToSpecificAttack = function(targetNode) {
+      initAudio();
+      const curT = telemetry[Math.floor(currentIndex)].t;
+      let match = detectedAttackIntervals.find(ai => ai.node === targetNode && ai.start > curT + 0.5);
+      if (!match) {
+        match = detectedAttackIntervals.find(ai => ai.node === targetNode);
+      }
+      if (match) {
+        const idx = telemetry.findIndex(f => f.t >= match.start);
+        if (idx !== -1) {
+          currentIndex = idx;
+          applyFrame(telemetry[currentIndex], 0.05, true);
+          updateRoadAndCamera(0.05, telemetry[currentIndex].speed, telemetry[currentIndex].steer_angle, telemetry[currentIndex].dist, true);
+        }
+      }
+    };
+
+    if (window.location.protocol.startsWith("http")) {
+      setInterval(async () => {
+        try {
+          const res = await fetch("/api/status");
+          if (!res.ok) return;
+          const data = await res.json();
+
+          // Sync pause state from backend
+          if (typeof data.is_paused === "boolean" && data.is_paused !== !isPlaying) {
+            setPlayState(!data.is_paused, false);
+          }
+
+          // Jump section if requested
+          if (data.jump_attack_sec) {
+            jumpToSection(data.jump_attack_sec);
+          }
+
+          // Trigger specific attack via hotkey
+          if (data.trigger_attack) {
+            window.jumpToSpecificAttack(data.trigger_attack);
+          }
+        } catch (e) {}
+      }, 150);
     }
   </script>
 </body>
